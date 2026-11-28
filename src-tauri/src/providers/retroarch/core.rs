@@ -115,7 +115,7 @@ pub(super) fn sha256_file(path: &Path) -> crate::error::Result<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(cabinet_cartridge::digest::hex(&hasher.finalize()))
 }
 
 fn standard_core_dirs(home: Option<&Path>) -> Vec<PathBuf> {
