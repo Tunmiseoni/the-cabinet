@@ -39,6 +39,7 @@ pub struct SessionStart {
     pub role: Role,
     #[serde(rename = "self")]
     pub me: Me,
+    pub host: String,
     pub members: Vec<Member>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<Service>,
@@ -187,6 +188,7 @@ mod tests {
                 id: "nSELF".to_string(),
                 name: "player-one".to_string(),
             },
+            host: "nSELF".to_string(),
             members: vec![Member {
                 id: "nSELF".to_string(),
                 name: "player-one".to_string(),
@@ -213,6 +215,7 @@ mod tests {
                 "type": "session.start",
                 "role": "host",
                 "self": {"id": "nSELF", "name": "player-one"},
+                "host": "nSELF",
                 "members": [{"id": "nSELF", "name": "player-one", "address": "100.64.0.1"}],
                 "service": {"address": "127.0.0.1"},
                 "settings": {"scratch_dir": "/tmp/x"},

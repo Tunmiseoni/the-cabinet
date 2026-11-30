@@ -1,6 +1,7 @@
 pub(crate) mod assets;
 pub(crate) mod catrust;
 pub(crate) mod context;
+pub(crate) mod detect;
 #[cfg(test)]
 pub(crate) mod echo;
 pub(crate) mod footprint;

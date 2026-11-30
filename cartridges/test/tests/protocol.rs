@@ -77,6 +77,7 @@ fn start(role: Role) -> SessionStart {
             id: "nSELF".to_string(),
             name: "player-one".to_string(),
         },
+        host: "nSELF".to_string(),
         members: vec![member("nSELF", "player-one")],
         service: Some(Service {
             address: "127.0.0.1".to_string(),
