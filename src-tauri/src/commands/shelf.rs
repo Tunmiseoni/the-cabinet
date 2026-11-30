@@ -1,4 +1,4 @@
-use crate::beacon::{bind_addresses, Beacon, Router};
+use crate::beacon::{Beacon, Router};
 use crate::cartridge::registry::{CartridgeRef, Waiting, UNSIGNED};
 use crate::cartridge::shelf::{self, Looked, Offer, Peer, ShelfReply, Source};
 use crate::cartridge::store::Installed;
@@ -13,7 +13,7 @@ use cabinet_cartridge::archive;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -31,9 +31,19 @@ pub struct Shelf {
 }
 
 struct Listening {
-    beacon: Beacon,
-    tailnet: Option<Ipv4Addr>,
     port: u16,
+    loopback: Beacon,
+    tailnet: Option<(Ipv4Addr, Beacon)>,
+}
+
+impl Listening {
+    fn addresses(&self) -> Vec<SocketAddr> {
+        let mut addresses = self.loopback.local_addresses();
+        if let Some((_, beacon)) = &self.tailnet {
+            addresses.extend(beacon.local_addresses());
+        }
+        addresses
+    }
 }
 
 struct AppSource(AppHandle);
@@ -68,26 +78,50 @@ pub fn ensure_listening(app: &AppHandle) -> crate::error::Result<Vec<SocketAddr>
     let tailnet = crate::net::provider(&cfg)
         .ok()
         .and_then(|provider| provider.self_address())
-        .and_then(|address| address.parse::<Ipv4Addr>().ok());
+        .and_then(|address| address.parse::<Ipv4Addr>().ok())
+        .filter(|address| !address.is_loopback());
     let state = app.state::<Shelf>();
+    let handler = state.router.handler();
     let mut listening = state.listening.lock_or_recover();
-    if let Some(current) = listening.as_ref() {
-        if current.tailnet == tailnet && current.port == port {
-            return Ok(current.beacon.local_addresses());
+    if listening
+        .as_ref()
+        .is_some_and(|current| current.port != port)
+    {
+        if let Some(old) = listening.take() {
+            old.loopback.stop();
+            if let Some((_, beacon)) = old.tailnet {
+                beacon.stop();
+            }
         }
     }
-    if let Some(old) = listening.take() {
-        old.beacon.stop();
+    if listening.is_none() {
+        let loopback = Beacon::serve(&[IpAddr::V4(Ipv4Addr::LOCALHOST)], port, handler.clone())?;
+        log::info!(
+            "listening for rooms and the shelf on {:?}",
+            loopback.local_addresses()
+        );
+        *listening = Some(Listening {
+            port,
+            loopback,
+            tailnet: None,
+        });
     }
-    let beacon = Beacon::serve(&bind_addresses(tailnet), port, state.router.handler())?;
-    let addresses = beacon.local_addresses();
-    log::info!("listening for rooms and the shelf on {addresses:?}");
-    *listening = Some(Listening {
-        beacon,
-        tailnet,
-        port,
-    });
-    Ok(addresses)
+    let current = listening.as_mut().expect("bound above");
+    let bound = current.tailnet.as_ref().map(|(address, _)| *address);
+    if bound != tailnet {
+        if let Some((_, beacon)) = current.tailnet.take() {
+            beacon.stop();
+        }
+        if let Some(address) = tailnet {
+            let beacon = Beacon::serve(&[IpAddr::V4(address)], port, handler)?;
+            log::info!(
+                "listening for rooms and the shelf on {:?}",
+                beacon.local_addresses()
+            );
+            current.tailnet = Some((address, beacon));
+        }
+    }
+    Ok(current.addresses())
 }
 
 fn listen_quietly(app: &AppHandle) {

@@ -1,19 +1,11 @@
 use crate::constants;
 use crate::sync::MutexExt;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Request, Response, Server};
 
 pub(crate) type Handler = Arc<dyn Fn(Request) + Send + Sync>;
-
-pub(crate) fn bind_addresses(tailnet: Option<Ipv4Addr>) -> Vec<IpAddr> {
-    let mut addresses = vec![IpAddr::V4(Ipv4Addr::LOCALHOST)];
-    if let Some(address) = tailnet.filter(|address| !address.is_loopback()) {
-        addresses.push(IpAddr::V4(address));
-    }
-    addresses
-}
 
 pub(crate) struct Beacon {
     servers: Vec<Arc<Server>>,
@@ -174,6 +166,7 @@ fn refuse(request: Request, status: u16, error: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv4Addr;
     use std::time::Duration;
     use tiny_http::Response;
 
@@ -227,18 +220,6 @@ mod tests {
         drop(mount);
         assert_eq!(status("/v2/room"), 503);
         router.mount_room(answering("again")).unwrap();
-    }
-
-    #[test]
-    fn binds_loopback_and_the_tailnet_address() {
-        let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
-        let tailnet = Ipv4Addr::new(100, 64, 0, 1);
-        assert_eq!(bind_addresses(None), vec![loopback]);
-        assert_eq!(
-            bind_addresses(Some(tailnet)),
-            vec![loopback, IpAddr::V4(tailnet)]
-        );
-        assert_eq!(bind_addresses(Some(Ipv4Addr::LOCALHOST)), vec![loopback]);
     }
 
     #[test]
