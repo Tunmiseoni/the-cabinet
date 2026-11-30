@@ -1,5 +1,5 @@
 use super::*;
-use crate::lobby::beacon::Beacon;
+use crate::beacon::Beacon;
 use serde_json::json;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -263,21 +263,7 @@ fn speaks_the_room_protocol_over_http() {
 }
 
 #[test]
-fn an_older_or_absent_host_is_reported_plainly() {
-    let room_1x = Arc::new(Mutex::new(crate::lobby::room::Room::new(
-        "r1",
-        "node-1",
-        "player-one",
-        "sfiii3nr1",
-        2,
-        None,
-    )));
-    let old = Beacon::start(&[loopback()], 0, room_1x).unwrap();
-    let port = old.local_addresses()[0].port();
-    let err = RoomClient::new("127.0.0.1", port).hello().unwrap_err();
-    assert!(err.contains("older Cabinet"), "{err}");
-    old.stop();
-
+fn an_absent_host_is_reported_plainly() {
     let free = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
         .local_addr()
@@ -285,13 +271,4 @@ fn an_older_or_absent_host_is_reported_plainly() {
         .port();
     let err = RoomClient::new("127.0.0.1", free).hello().unwrap_err();
     assert!(err.contains("cannot reach the host"), "{err}");
-}
-
-#[test]
-fn a_1x_client_is_told_to_update() {
-    let (host, _) = host(room(LateJoin::Always, 8), Hooks::default());
-    let (beacon, _client) = serve(&host);
-    let port = beacon.local_addresses()[0].port();
-    assert!(crate::lobby::beacon::query("127.0.0.1", port, Duration::from_secs(2)).is_none());
-    beacon.stop();
 }

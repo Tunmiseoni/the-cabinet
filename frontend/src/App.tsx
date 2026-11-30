@@ -3,7 +3,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LaunchCard } from "@/components/LaunchCard";
-import { LobbyCard } from "@/components/LobbyCard";
 import { MatchView } from "@/components/MatchView";
 import { PeersCard } from "@/components/PeersCard";
 import { RomsCard } from "@/components/RomsCard";
@@ -38,7 +37,7 @@ import { AlertTriangle, RefreshCw, Settings, Wifi } from "lucide-react";
 function App() {
   const [appError, setAppError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [showLobby, setShowLobby] = useState(false);
+  const [showApp, setShowApp] = useState(false);
 
   const launchAction = useAsyncTask(setAppError);
   const settingsAction = useAsyncTask(setAppError);
@@ -80,11 +79,11 @@ function App() {
   );
 
   const running = match?.status === "running";
-  const cabinetActive = Boolean(config?.cabinetMode) && running && !showLobby;
+  const cabinetActive = Boolean(config?.cabinetMode) && running && !showApp;
   const rttWarnMs = config?.rttWarnMs ?? 150;
 
   useEffect(() => {
-    if (!running) setShowLobby(false);
+    if (!running) setShowApp(false);
   }, [running]);
 
   const refreshAll = () => {
@@ -144,7 +143,7 @@ function App() {
         <MatchView
           match={match}
           rttWarnMs={rttWarnMs}
-          onShowLobby={() => setShowLobby(true)}
+          onShowApp={() => setShowApp(true)}
         />
       </TooltipProvider>
     );
@@ -158,7 +157,7 @@ function App() {
             <AlertTitle>Match in progress</AlertTitle>
             <AlertDescription className="flex items-center justify-between gap-4">
               <span>The emulator is hosted in Cabinet mode.</span>
-              <Button size="sm" onClick={() => setShowLobby(false)}>
+              <Button size="sm" onClick={() => setShowApp(false)}>
                 Return to Cabinet
               </Button>
             </AlertDescription>
@@ -215,14 +214,6 @@ function App() {
             </AlertDescription>
           </Alert>
         )}
-
-        <LobbyCard
-          config={config}
-          romIndex={romsQuery.data}
-          match={match}
-          onMatch={(state) => matchQuery.mutate(state)}
-          onError={setAppError}
-        />
 
         {config?.developerMode && (
           <LaunchCard

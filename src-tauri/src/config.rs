@@ -81,7 +81,8 @@ pub struct Config {
     /// FBNeo's `SOCD Setting` for Cabinet launches. Ids match `spec::SOCD_PRESETS`; anything
     /// unknown falls back to Simultaneous Neutral there.
     pub retroarch_socd: String,
-    pub lobby_beacon_port: u16,
+    #[serde(alias = "lobbyBeaconPort")]
+    pub beacon_port: u16,
     pub verbose_logging: bool,
     pub developer_mode: bool,
 }
@@ -107,7 +108,7 @@ impl Default for Config {
             retroarch_input: RetroArchInput::default(),
             retroarch_input_enabled: true,
             retroarch_socd: "neutral".into(),
-            lobby_beacon_port: crate::constants::LOBBY_BEACON_PORT,
+            beacon_port: crate::constants::BEACON_PORT,
             verbose_logging: false,
             developer_mode: false,
         }

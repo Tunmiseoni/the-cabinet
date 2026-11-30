@@ -1,3 +1,4 @@
+mod beacon;
 mod cartridge;
 mod commands;
 mod config;
@@ -8,7 +9,6 @@ mod env;
 pub mod error;
 #[cfg(feature = "friend-kit")]
 pub mod kit;
-mod lobby;
 mod logging;
 mod net;
 mod netplay;
@@ -100,8 +100,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(session::Session::default())
         .manage(windowing::Host::new())
-        .manage(lobby::Lobby::default())
         .manage(commands::cartridge::Cartridges::default())
+        .manage(commands::shelf::Shelf::default())
         .setup(|app| {
             use tauri::Manager;
             let dir = app.path().app_config_dir()?;
@@ -129,6 +129,7 @@ pub fn run() {
 
             commands::helper::sweep_on_startup();
             commands::cartridge::reconcile_cas_on_startup(app.handle());
+            commands::shelf::start(app.handle());
 
             let verbose = verbose_logging_requested(app.handle());
             log::set_max_level(if verbose {
@@ -164,13 +165,6 @@ pub fn run() {
             commands::launch::retroarch_hotkey_map,
             commands::launch::stop_match,
             commands::launch::match_status,
-            commands::lobby::lobby_start,
-            commands::lobby::lobby_stop,
-            commands::lobby::lobby_status,
-            commands::lobby::lobby_room,
-            commands::lobby::lobby_query,
-            commands::lobby::lobby_discover,
-            commands::lobby::lobby_join,
             commands::cartridge::cartridge_inspect,
             commands::cartridge::cartridge_install,
             commands::cartridge::cartridge_list,
@@ -187,6 +181,11 @@ pub fn run() {
             commands::cartridge::cartridge_action,
             commands::cartridge::cartridge_stop,
             commands::cartridge::cartridge_session,
+            commands::shelf::shelf_browse,
+            commands::shelf::shelf_fetch,
+            commands::shelf::shelf_accept_update,
+            commands::shelf::cartridge_pin,
+            commands::shelf::cartridge_set_private,
             commands::helper::helper_status,
             commands::helper::helper_install,
             commands::helper::helper_uninstall,

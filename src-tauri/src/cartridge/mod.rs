@@ -9,6 +9,7 @@ pub(crate) mod privileged;
 pub(crate) mod registry;
 pub(crate) mod room;
 pub(crate) mod runtime;
+pub(crate) mod shelf;
 pub(crate) mod store;
 #[cfg(test)]
 pub(crate) mod testing;

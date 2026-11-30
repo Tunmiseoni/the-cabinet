@@ -27,7 +27,7 @@ const FIND_TIMEOUT_MS = 25_000;
 interface MatchViewProps {
   match: MatchState;
   rttWarnMs: number;
-  onShowLobby: () => void;
+  onShowApp: () => void;
 }
 
 interface ShellState {
@@ -36,7 +36,7 @@ interface ShellState {
   decorated: boolean;
 }
 
-export function MatchView({ match, rttWarnMs, onShowLobby }: MatchViewProps) {
+export function MatchView({ match, rttWarnMs, onShowApp }: MatchViewProps) {
   const [status, setStatus] = useState<CabinetStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [windowId, setWindowId] = useState<number | null>(null);
@@ -221,9 +221,9 @@ export function MatchView({ match, rttWarnMs, onShowLobby }: MatchViewProps) {
             rttWarnMs={rttWarnMs}
             loading={false}
           />
-          <Button variant="outline" size="sm" onClick={onShowLobby}>
+          <Button variant="outline" size="sm" onClick={onShowApp}>
             <X className="size-4" />
-            Lobby
+            App
           </Button>
         </div>
       </header>

@@ -4,10 +4,10 @@ use crate::cartridge::install::{self, Installer};
 use crate::cartridge::privileged;
 use crate::cartridge::registry::{CartridgeRef, Entry};
 use crate::cartridge::runtime::{HostOptions, JoinOptions, Me, Prepared, Session, SessionView};
+use crate::cartridge::shelf::Peer;
 use crate::cartridge::store::{Installed, Store};
 use crate::cartridge::trust::{self, Approval, Grant, Outlook, PublisherView, TrustedPublisher};
 use crate::commands::config::load_config;
-use crate::constants;
 use crate::error::CommandResult;
 use crate::sync::MutexExt;
 use cabinet_cartridge::manifest::{Capabilities, Setting};
@@ -16,7 +16,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -28,7 +28,7 @@ pub struct Cartridges {
     session: Mutex<Option<Arc<Session>>>,
 }
 
-fn cabinet_version() -> Version {
+pub(crate) fn cabinet_version() -> Version {
     env!("CARGO_PKG_VERSION")
         .parse()
         .expect("the package version is semver")
@@ -45,7 +45,7 @@ fn platform() -> crate::error::Result<Platform> {
     })
 }
 
-fn with_store<T>(
+pub(crate) fn with_store<T>(
     app: &AppHandle,
     work: impl FnOnce(&mut Store) -> crate::error::Result<T>,
 ) -> crate::error::Result<T> {
@@ -61,7 +61,7 @@ fn with_store<T>(
     work(guard.as_mut().expect("store opened above"))
 }
 
-fn current_session(app: &AppHandle) -> Option<Arc<Session>> {
+pub(crate) fn current_session(app: &AppHandle) -> Option<Arc<Session>> {
     app.state::<Cartridges>()
         .session
         .lock_or_recover()
@@ -69,7 +69,7 @@ fn current_session(app: &AppHandle) -> Option<Arc<Session>> {
         .filter(|session| !session.is_ended())
 }
 
-fn busy(app: &AppHandle) -> bool {
+pub(crate) fn busy(app: &AppHandle) -> bool {
     current_session(app).is_some()
 }
 
@@ -152,17 +152,16 @@ pub fn cartridge_inspect(app: AppHandle, path: PathBuf) -> CommandResult<Inspect
     })
 }
 
-#[tauri::command(async)]
-pub fn cartridge_install(
-    app: AppHandle,
-    path: PathBuf,
+pub(crate) fn install_file(
+    app: &AppHandle,
+    path: &Path,
     settings: Option<Map<String, Value>>,
-    approval: Option<Approval>,
-) -> CommandResult<Installed> {
+    approval: &Approval,
+) -> crate::error::Result<Installed> {
     let platform = platform()?;
-    let log_dir = log_dir(&app)?;
-    let busy = busy(&app);
-    Ok(with_store(&app, |store| {
+    let log_dir = log_dir(app)?;
+    let busy = busy(app);
+    with_store(app, |store| {
         Installer {
             store,
             cabinet: cabinet_version(),
@@ -173,8 +172,23 @@ pub fn cartridge_install(
             busy,
             trust: catrust::system().as_deref(),
         }
-        .install(&path, settings, &approval.unwrap_or_default())
-    })?)
+        .install(path, settings, approval)
+    })
+}
+
+#[tauri::command(async)]
+pub fn cartridge_install(
+    app: AppHandle,
+    path: PathBuf,
+    settings: Option<Map<String, Value>>,
+    approval: Option<Approval>,
+) -> CommandResult<Installed> {
+    Ok(install_file(
+        &app,
+        &path,
+        settings,
+        &approval.unwrap_or_default(),
+    )?)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -329,7 +343,7 @@ pub fn reconcile_cas_on_startup(app: &AppHandle) {
 struct Local {
     me: Me,
     address: String,
-    bind: Vec<IpAddr>,
+    port: u16,
     provider: Option<crate::net::SharedProvider>,
 }
 
@@ -352,23 +366,17 @@ fn local(app: &AppHandle, loopback: bool) -> crate::error::Result<Local> {
     let tailnet = node
         .as_ref()
         .and_then(|node| node.ip.parse::<Ipv4Addr>().ok());
-    let (address, bind) = if loopback {
-        (
-            Ipv4Addr::LOCALHOST.to_string(),
-            vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
-        )
+    let address = if loopback {
+        Ipv4Addr::LOCALHOST.to_string()
     } else {
-        let tailnet =
-            tailnet.ok_or("the tailnet is not available; hosting needs a tailnet address")?;
-        (
-            tailnet.to_string(),
-            crate::lobby::beacon::bind_addresses(Some(tailnet)),
-        )
+        tailnet
+            .ok_or("the tailnet is not available; hosting needs a tailnet address")?
+            .to_string()
     };
     Ok(Local {
         me: Me { id, name },
         address,
-        bind,
+        port: cfg.beacon_port,
         provider,
     })
 }
@@ -422,12 +430,19 @@ pub fn cartridge_host(
                 .is_some_and(|known| known == address.to_string())
         })
     });
+    let addresses = super::shelf::ensure_listening(&app)?;
+    if !addresses
+        .iter()
+        .any(|address| address.ip().to_string() == local.address)
+    {
+        return Err(format!("this Cabinet is not listening on {}", local.address).into());
+    }
     let session = Session::host(
         prepared,
         local.me,
         HostOptions {
-            bind: local.bind,
-            port: constants::LOBBY_BEACON_PORT,
+            router: super::shelf::router(&app),
+            addresses,
             address: local.address,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             verify,
@@ -458,12 +473,34 @@ pub fn cartridge_join(
     let local = local(&app, loopback.unwrap_or(false))?;
     let platform = platform()?;
     let prepare_app = app.clone();
+    let port = port.unwrap_or(local.port);
+    let holder = Peer {
+        name: "the host".to_string(),
+        host: host.clone(),
+        port,
+    };
     let session = Session::join(
         move |room| {
             let cartridge = CartridgeRef {
                 publisher: room.publisher.clone(),
                 id: room.id.clone(),
             };
+            let held = with_store(&prepare_app, |store| {
+                Ok(store
+                    .registry()
+                    .entry(&cartridge)
+                    .is_some_and(|entry| entry.held(&room.digest).is_some()))
+            })?;
+            if !held {
+                log::info!("fetching the room's build of {cartridge} from the host");
+                super::shelf::fetch_and_install(
+                    &prepare_app,
+                    &[holder],
+                    &room.digest,
+                    None,
+                    &Approval::default(),
+                )?;
+            }
             with_store(&prepare_app, |store| {
                 Prepared::from_store(store, &cartridge, Some(&room.digest), platform)
             })
@@ -471,7 +508,7 @@ pub fn cartridge_join(
         local.me,
         JoinOptions {
             host,
-            port: port.unwrap_or(constants::LOBBY_BEACON_PORT),
+            port,
             log_dir: log_dir(&app)?,
             helper: privileged::system(),
         },
