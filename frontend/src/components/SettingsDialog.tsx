@@ -61,7 +61,7 @@ interface FormState {
   retroarchInput: RetroArchInput;
   retroarchInputEnabled: boolean;
   retroarchSocd: string;
-  lobbyBeaconPort: string;
+  beaconPort: string;
   verboseLogging: boolean;
   developerMode: boolean;
 }
@@ -86,7 +86,7 @@ function toForm(config: Config | null): FormState {
     retroarchInput: config?.retroarchInput ?? DEFAULT_RETROARCH_INPUT,
     retroarchInputEnabled: config?.retroarchInputEnabled ?? true,
     retroarchSocd: config?.retroarchSocd ?? DEFAULT_RETROARCH_SOCD,
-    lobbyBeaconPort: String(config?.lobbyBeaconPort ?? 47812),
+    beaconPort: String(config?.beaconPort ?? 47812),
     verboseLogging: config?.verboseLogging ?? false,
     developerMode: config?.developerMode ?? false,
   };
@@ -114,7 +114,7 @@ function buildConfig(form: FormState): Config {
     retroarchInput: form.retroarchInput,
     retroarchInputEnabled: form.retroarchInputEnabled,
     retroarchSocd: form.retroarchSocd,
-    lobbyBeaconPort: Number(form.lobbyBeaconPort) || 47812,
+    beaconPort: Number(form.beaconPort) || 47812,
     verboseLogging: form.verboseLogging,
     developerMode: form.developerMode,
   };
@@ -279,15 +279,15 @@ export function SettingsDialog({
             </div>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="lobbyBeaconPort">Lobby beacon port</Label>
+            <Label htmlFor="beaconPort">Beacon port</Label>
             <Input
-              id="lobbyBeaconPort"
+              id="beaconPort"
               type="number"
               min={1}
               max={65535}
-              value={form.lobbyBeaconPort}
+              value={form.beaconPort}
               onChange={(event) =>
-                update("lobbyBeaconPort")(event.target.value)
+                update("beaconPort")(event.target.value)
               }
             />
             <p className="text-xs text-muted-foreground">

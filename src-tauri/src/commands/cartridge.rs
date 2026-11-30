@@ -362,7 +362,7 @@ fn local(app: &AppHandle, loopback: bool) -> crate::error::Result<Local> {
             tailnet.ok_or("the tailnet is not available; hosting needs a tailnet address")?;
         (
             tailnet.to_string(),
-            crate::lobby::beacon::bind_addresses(Some(tailnet)),
+            crate::beacon::bind_addresses(Some(tailnet)),
         )
     };
     Ok(Local {
@@ -427,7 +427,7 @@ pub fn cartridge_host(
         local.me,
         HostOptions {
             bind: local.bind,
-            port: constants::LOBBY_BEACON_PORT,
+            port: constants::BEACON_PORT,
             address: local.address,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             verify,
@@ -471,7 +471,7 @@ pub fn cartridge_join(
         local.me,
         JoinOptions {
             host,
-            port: port.unwrap_or(constants::LOBBY_BEACON_PORT),
+            port: port.unwrap_or(constants::BEACON_PORT),
             log_dir: log_dir(&app)?,
             helper: privileged::system(),
         },

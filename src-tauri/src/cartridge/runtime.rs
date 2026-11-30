@@ -9,7 +9,7 @@ use super::room::{
 };
 use super::store::Store;
 use super::trust::Grant;
-use crate::lobby::beacon::Beacon;
+use crate::beacon::Beacon;
 use crate::supervisor::{self, Capture, Exit, Stdin, Supervised};
 use crate::sync::MutexExt;
 use crate::tasks::{self, TaskTree};

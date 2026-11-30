@@ -1,3 +1,4 @@
+mod beacon;
 mod cartridge;
 mod commands;
 mod config;
@@ -8,7 +9,6 @@ mod env;
 pub mod error;
 #[cfg(feature = "friend-kit")]
 pub mod kit;
-mod lobby;
 mod logging;
 mod net;
 mod netplay;
@@ -100,7 +100,6 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(session::Session::default())
         .manage(windowing::Host::new())
-        .manage(lobby::Lobby::default())
         .manage(commands::cartridge::Cartridges::default())
         .setup(|app| {
             use tauri::Manager;
@@ -164,13 +163,6 @@ pub fn run() {
             commands::launch::retroarch_hotkey_map,
             commands::launch::stop_match,
             commands::launch::match_status,
-            commands::lobby::lobby_start,
-            commands::lobby::lobby_stop,
-            commands::lobby::lobby_status,
-            commands::lobby::lobby_room,
-            commands::lobby::lobby_query,
-            commands::lobby::lobby_discover,
-            commands::lobby::lobby_join,
             commands::cartridge::cartridge_inspect,
             commands::cartridge::cartridge_install,
             commands::cartridge::cartridge_list,

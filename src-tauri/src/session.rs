@@ -87,18 +87,6 @@ pub struct Session {
     inner: Mutex<SessionInner>,
 }
 
-pub fn spawn_task<F>(app: &AppHandle, task: F)
-where
-    F: Future<Output = ()> + Send + 'static,
-{
-    let session = app.state::<Session>();
-    let inner = session.inner.lock_or_recover();
-    if inner.running.is_empty() {
-        return;
-    }
-    inner.tasks.spawn(task);
-}
-
 fn emit(app: &AppHandle, state: &MatchState) {
     app.emit(MATCH_EVENT, state).ok();
 }
@@ -118,14 +106,6 @@ fn netplay_observer(app: &AppHandle, generation: u64, role: Role) -> logging::Li
         let Some(netplay) = snapshot else {
             return;
         };
-        // The host's beacon advertises the live seats and the waiting queue from what its netplay
-        // log has actually seen, so a joiner can tell whether a seat is free and spectators can
-        // see their place in line.
-        if role == Role::P1 {
-            if let Some(lobby) = app.try_state::<crate::lobby::Lobby>() {
-                lobby.observe_netplay(&netplay);
-            }
-        }
         let session = app.state::<Session>();
         let state = {
             let mut inner = session.inner.lock_or_recover();
@@ -371,13 +351,6 @@ async fn watch_health(app: AppHandle, generation: u64, ip: String) {
     }
 }
 
-/// A hosted room exists only while its host instance runs. End it when the match ends.
-fn stop_lobby(app: &AppHandle) {
-    if let Some(lobby) = app.try_state::<crate::lobby::Lobby>() {
-        lobby.stop();
-    }
-}
-
 async fn watch_exit(
     app: AppHandle,
     generation: u64,
@@ -415,7 +388,6 @@ async fn watch_exit(
 
     emit(&app, &state);
     if done {
-        stop_lobby(&app);
         tasks.cancel();
     }
 }
@@ -470,7 +442,6 @@ pub fn stop(app: &AppHandle) -> crate::error::Result<MatchState> {
 
     if had_running {
         emit(app, &state);
-        stop_lobby(app);
     }
     Ok(state)
 }

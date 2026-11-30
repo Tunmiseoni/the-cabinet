@@ -19,7 +19,7 @@ export interface Config {
   retroarchInput: RetroArchInput;
   retroarchInputEnabled: boolean;
   retroarchSocd: string;
-  lobbyBeaconPort: number;
+  beaconPort: number;
   verboseLogging: boolean;
   developerMode: boolean;
 }
@@ -191,66 +191,6 @@ export interface LaunchRequest {
   playerSlot?: number | null;
   dev: boolean;
   force?: boolean;
-}
-
-export type RoomPhase = "waiting" | "playing";
-
-export interface SetScore {
-  p1Games: number;
-  p2Games: number;
-  p1Rounds: number;
-  p2Rounds: number;
-}
-
-export interface Rotation {
-  id: number;
-  loserSlot: number;
-  incoming: string | null;
-}
-
-export interface Room {
-  roomId: string;
-  hostNodeId: string;
-  hostHandle: string;
-  rom: string;
-  firstTo: number;
-  phase: RoomPhase;
-  players: number;
-  spectators: number;
-  hostSeat: number | null;
-  seats: [string | null, string | null];
-  queue: string[];
-  set: SetScore;
-  rotation: Rotation | null;
-  awaitingCoin: string | null;
-  revision: number;
-}
-
-export interface DiscoveredRoom {
-  hostIp: string;
-  hostHostname: string;
-  room: Room;
-}
-
-export interface LobbyStartRequest {
-  rom: string;
-  firstTo?: number;
-  hostSeat?: number | null;
-}
-
-export interface LobbyJoinRequest {
-  host: string;
-  rom?: string | null;
-  spectate?: boolean;
-  playerSlot?: number | null;
-  force?: boolean;
-}
-
-export interface JoinOutcome {
-  room: Room | null;
-  role: MatchRole;
-  playerSlot: number | null;
-  state: MatchState;
 }
 
 export interface PortProbe {
