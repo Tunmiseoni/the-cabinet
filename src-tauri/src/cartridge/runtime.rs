@@ -61,6 +61,8 @@ impl Prepared {
             .into());
         }
         let manifest = store.manifest(&digest)?;
+        let mut settings = entry.settings.clone();
+        super::detect::fill(&manifest, platform, &mut settings);
         Ok(Self {
             ca: catrust::state(
                 entry,
@@ -74,7 +76,7 @@ impl Prepared {
             manifest,
             cartridge_dir: store.unpacked(&digest),
             data_dir: store.data_dir(cartridge),
-            settings: entry.settings.clone(),
+            settings,
             platform,
             digest,
         })
@@ -328,6 +330,7 @@ impl Actor {
                 id: self.me.id.clone(),
                 name: self.me.name.clone(),
             },
+            host: self.room.host.clone(),
             members: members(&self.room),
             service: wants_service.then(|| Service {
                 address: self.service_address.clone(),

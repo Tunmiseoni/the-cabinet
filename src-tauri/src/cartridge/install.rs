@@ -1,6 +1,7 @@
 use super::assets::{self, Fetch};
 use super::catrust::{self, TrustStore};
 use super::context::Context;
+use super::detect;
 use super::footprint;
 use super::privileged::{self, Helper};
 use super::registry::{self, CartridgeRef};
@@ -67,16 +68,18 @@ pub fn run_step(
 fn effective_settings(
     store: &Store,
     staged: &Staged,
+    platform: Platform,
     given: Option<Map<String, Value>>,
 ) -> crate::error::Result<Map<String, Value>> {
     let manifest = &staged.inspected.manifest;
-    let settings = given.unwrap_or_else(|| {
+    let mut settings = given.unwrap_or_else(|| {
         store
             .registry()
             .entry(&staged.cartridge)
             .map(|entry| entry.settings.clone())
             .unwrap_or_default()
     });
+    detect::fill(manifest, platform, &mut settings);
     registry::check_settings(manifest, &settings)?;
     let missing = registry::missing_required(manifest, &settings);
     if !missing.is_empty() {
@@ -132,7 +135,10 @@ impl Installer<'_> {
             &manifest.capabilities,
             approval,
         )?;
-        Ok((effective_settings(self.store, staged, settings)?, decision))
+        Ok((
+            effective_settings(self.store, staged, self.platform, settings)?,
+            decision,
+        ))
     }
 
     pub fn install(
