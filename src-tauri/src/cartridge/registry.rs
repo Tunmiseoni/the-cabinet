@@ -75,6 +75,16 @@ pub struct Entry {
     pub conflicts: Vec<Conflict>,
     #[serde(default)]
     pub trusted_ca: Option<super::catrust::TrustedCa>,
+    #[serde(default)]
+    pub waiting: Option<Waiting>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Waiting {
+    pub version: Version,
+    pub digest: String,
+    pub seen_at: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +108,7 @@ impl Entry {
             settings: Map::new(),
             conflicts: Vec::new(),
             trusted_ca: None,
+            waiting: None,
         }
     }
 

@@ -10,6 +10,7 @@ pub(crate) mod cartridge;
 pub(crate) mod config;
 pub(crate) mod helper;
 pub(crate) mod launch;
+pub(crate) mod shelf;
 
 pub(crate) use config::load_config;
 

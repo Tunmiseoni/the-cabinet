@@ -12,6 +12,7 @@ pub const STORE_DIR: &str = "store";
 pub const DATA_DIR: &str = "cartridges";
 pub const REGISTRY_FILE: &str = "registry.json";
 pub const FOOTPRINT_DIR: &str = "footprint";
+pub const SHELF_DIR: &str = "shelf";
 
 pub struct Staged {
     pub inspected: Inspected,
@@ -61,6 +62,10 @@ impl Store {
         self.root
             .join(STORE_DIR)
             .join(format!("{digest}.{}", archive::EXTENSION))
+    }
+
+    pub fn shelf_dir(&self) -> PathBuf {
+        self.root.join(SHELF_DIR)
     }
 
     pub fn data_dir(&self, cartridge: &CartridgeRef) -> PathBuf {

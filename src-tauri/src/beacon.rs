@@ -3,7 +3,7 @@ use crate::sync::MutexExt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tiny_http::{Request, Server};
+use tiny_http::{Header, Request, Response, Server};
 
 pub(crate) type Handler = Arc<dyn Fn(Request) + Send + Sync>;
 
@@ -102,6 +102,75 @@ fn serve(server: &Server, stop: &AtomicBool, handler: &Handler) {
     }
 }
 
+const SHELF_PREFIXES: [&str; 2] = ["/v2/shelf", "/v2/cart/"];
+
+#[derive(Default)]
+pub(crate) struct Router {
+    shelf: Mutex<Option<Handler>>,
+    room: Mutex<Option<Handler>>,
+}
+
+impl Router {
+    pub(crate) fn handler(self: &Arc<Self>) -> Handler {
+        let router = Arc::clone(self);
+        Arc::new(move |request| router.route(request))
+    }
+
+    fn route(&self, request: Request) {
+        let path = request.url().split('?').next().unwrap_or("");
+        let shelf = SHELF_PREFIXES.iter().any(|prefix| path.starts_with(prefix));
+        let handler = if shelf {
+            self.shelf.lock_or_recover().clone()
+        } else {
+            self.room.lock_or_recover().clone()
+        };
+        match handler {
+            Some(handler) => handler(request),
+            None if shelf => refuse(request, 404, "this Cabinet does not share its shelf"),
+            None => refuse(request, 503, "no room is open on this Cabinet"),
+        }
+    }
+
+    pub(crate) fn set_shelf(&self, handler: Option<Handler>) {
+        *self.shelf.lock_or_recover() = handler;
+    }
+
+    pub(crate) fn mount_room(
+        self: &Arc<Self>,
+        handler: Handler,
+    ) -> crate::error::Result<RoomMount> {
+        let mut room = self.room.lock_or_recover();
+        if room.is_some() {
+            return Err("a room is already open on this Cabinet".into());
+        }
+        *room = Some(handler);
+        Ok(RoomMount {
+            router: Arc::clone(self),
+        })
+    }
+}
+
+pub(crate) struct RoomMount {
+    router: Arc<Router>,
+}
+
+impl Drop for RoomMount {
+    fn drop(&mut self) {
+        *self.router.room.lock_or_recover() = None;
+    }
+}
+
+fn refuse(request: Request, status: u16, error: &str) {
+    let body = serde_json::json!({ "error": error }).to_string();
+    let header =
+        Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).expect("static header");
+    let _ = request.respond(
+        Response::from_string(body)
+            .with_status_code(status)
+            .with_header(header),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +193,40 @@ mod tests {
             .call()
             .ok()?;
         response.body_mut().read_to_string().ok()
+    }
+
+    #[test]
+    fn routes_the_shelf_and_a_mounted_room() {
+        let router = Arc::new(Router::default());
+        let beacon =
+            Beacon::serve(&[IpAddr::V4(Ipv4Addr::LOCALHOST)], 0, router.handler()).unwrap();
+        let port = beacon.local_port().unwrap();
+        let url = |path: &str| format!("http://127.0.0.1:{port}{path}");
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let status = |path: &str| agent.get(&url(path)).call().unwrap().status().as_u16();
+        assert_eq!(status("/v2/shelf"), 404);
+        assert_eq!(status("/v2/room"), 503);
+        router.set_shelf(Some(answering("shelf")));
+        let mount = router.mount_room(answering("room")).unwrap();
+        assert!(router.mount_room(answering("other")).is_err());
+        let body = |path: &str| {
+            agent
+                .get(&url(path))
+                .call()
+                .unwrap()
+                .body_mut()
+                .read_to_string()
+                .unwrap()
+        };
+        assert_eq!(body("/v2/shelf"), "shelf");
+        assert_eq!(body("/v2/cart/abc"), "shelf");
+        assert_eq!(body("/v2/room?since=1"), "room");
+        drop(mount);
+        assert_eq!(status("/v2/room"), 503);
+        router.mount_room(answering("again")).unwrap();
     }
 
     #[test]

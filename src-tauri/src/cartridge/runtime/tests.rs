@@ -17,6 +17,7 @@ struct Bench {
     store: Arc<Mutex<Store>>,
     installed: Installed,
     helper: Option<SharedHelper>,
+    listeners: Mutex<Vec<crate::beacon::Beacon>>,
 }
 
 fn platform() -> Platform {
@@ -53,6 +54,7 @@ fn bench(tag: &str, extra: &str) -> Bench {
         store: Arc::new(Mutex::new(store)),
         installed,
         helper: None,
+        listeners: Mutex::new(Vec::new()),
     }
 }
 
@@ -78,13 +80,24 @@ impl Bench {
         .unwrap()
     }
 
+    fn listen(&self) -> (Arc<Router>, Vec<std::net::SocketAddr>) {
+        let router = Arc::new(Router::default());
+        let beacon =
+            crate::beacon::Beacon::serve(&[IpAddr::V4(Ipv4Addr::LOCALHOST)], 0, router.handler())
+                .unwrap();
+        let addresses = beacon.local_addresses();
+        self.listeners.lock_or_recover().push(beacon);
+        (router, addresses)
+    }
+
     fn host(&self, id: &str) -> Session {
+        let (router, addresses) = self.listen();
         Session::host(
             self.prepared(),
             me(id),
             HostOptions {
-                bind: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
-                port: 0,
+                router,
+                addresses,
                 address: "127.0.0.1".to_string(),
                 app_version: "0.1.15".to_string(),
                 verify: Arc::new(|_, _| true),
@@ -320,12 +333,13 @@ fn checks_and_settings_gate_hosting_and_starting() {
         "rt-checks",
         "[[checks]]\nlabel = \"Game\"\npath = \"${data}/game.bin\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nmessage = \"Your game.bin differs.\"\n",
     );
+    let (router, addresses) = bench.listen();
     let err = Session::host(
         bench.prepared(),
         me("nHOST"),
         HostOptions {
-            bind: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
-            port: 0,
+            router,
+            addresses,
             address: "127.0.0.1".to_string(),
             app_version: "0.1.15".to_string(),
             verify: Arc::new(|_, _| true),
@@ -446,6 +460,7 @@ fn test_cartridge_in(scratch: Scratch, settings: Map<String, Value>) -> (Bench, 
         store: Arc::new(Mutex::new(store)),
         installed,
         helper: None,
+        listeners: Mutex::new(Vec::new()),
     };
     (bench, signer.publisher())
 }
@@ -1136,12 +1151,13 @@ fn withheld_capabilities_block_hosting_where_a_helper_exists() {
     let helper = Arc::new(FakeHelper::default());
     let applied = Arc::clone(&helper.applied);
     bench.helper = Some(helper);
+    let (router, addresses) = bench.listen();
     let err = Session::host(
         bench.prepared(),
         me("nHOST"),
         HostOptions {
-            bind: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
-            port: 0,
+            router,
+            addresses,
             address: "127.0.0.1".to_string(),
             app_version: "0.1.15".to_string(),
             verify: Arc::new(|_, _| true),

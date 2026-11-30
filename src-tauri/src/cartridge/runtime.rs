@@ -9,7 +9,7 @@ use super::room::{
 };
 use super::store::Store;
 use super::trust::Grant;
-use crate::beacon::Beacon;
+use crate::beacon::{RoomMount, Router};
 use crate::supervisor::{self, Capture, Exit, Stdin, Supervised};
 use crate::sync::MutexExt;
 use crate::tasks::{self, TaskTree};
@@ -21,7 +21,7 @@ use cabinet_cartridge::Platform;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -174,8 +174,8 @@ pub struct Me {
 pub type Verify = Arc<dyn Fn(&str, IpAddr) -> bool + Send + Sync>;
 
 pub struct HostOptions {
-    pub bind: Vec<IpAddr>,
-    pub port: u16,
+    pub router: Arc<Router>,
+    pub addresses: Vec<SocketAddr>,
     pub address: String,
     pub app_version: String,
     pub verify: Verify,
@@ -268,7 +268,7 @@ impl RoomHooks for HostHooks {
 enum Link {
     Host {
         room: Arc<RoomHost>,
-        beacon: Option<Beacon>,
+        mount: Option<RoomMount>,
     },
     Member {
         client: RoomClient,
@@ -655,13 +655,11 @@ impl Actor {
             let _ = reply.send(Err("the room is closing".to_string()));
         }
         match &mut self.link {
-            Link::Host { room, beacon } => {
+            Link::Host { room, mount } => {
                 room.close(self.error.clone());
                 self.room = room.snapshot();
                 tokio::time::sleep(crate::constants::ROOM_CLOSE_LINGER).await;
-                if let Some(beacon) = beacon.take() {
-                    tasks::blocking(move || beacon.stop()).await;
-                }
+                mount.take();
             }
             Link::Member { client, .. } => {
                 let client = client.clone();
@@ -829,9 +827,9 @@ impl Session {
             let version = options.app_version.clone();
             Arc::new(move |request| host.handle(request, &version))
         };
-        let beacon = Beacon::serve(&options.bind, options.port, handler)?;
+        let mount = options.router.mount_room(handler)?;
         let session = Session {
-            addresses: beacon.local_addresses(),
+            addresses: options.addresses,
             events: parts.events.clone(),
             view: Arc::clone(&parts.view),
             ended: parts.ended,
@@ -853,7 +851,7 @@ impl Session {
             service_address: "127.0.0.1".to_string(),
             link: Link::Host {
                 room: host,
-                beacon: Some(beacon),
+                mount: Some(mount),
             },
             events: parts.events,
             tree: TaskTree::default(),
