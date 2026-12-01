@@ -288,7 +288,7 @@ export function Cabinet({
           <div className="title" data-tauri-drag-region>
             {scene.board ? (
               <div className="board" data-tauri-drag-region>
-                <div className="who l">
+                <div className="player l">
                   <small>{scene.board.left.label}</small>
                   <b>{scene.board.left.name}</b>
                 </div>
@@ -303,13 +303,18 @@ export function Cabinet({
                     <i>VS</i>
                   )}
                 </div>
-                <div className="who r">
+                <div className="player r">
                   <small>{scene.board.right.label}</small>
                   <b>{scene.board.right.name}</b>
                 </div>
               </div>
             ) : (
-              <span id="mq" key={flick} className="flick">
+              <span
+                id="mq"
+                key={flick}
+                className="flick"
+                style={{ "--len": scene.marquee.length } as CSSProperties}
+              >
                 {scene.marquee}
               </span>
             )}

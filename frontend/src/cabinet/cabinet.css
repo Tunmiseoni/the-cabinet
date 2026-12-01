@@ -50,7 +50,7 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
   border-bottom: 2px solid var(--trim); box-shadow: inset 0 0 34px rgba(0,0,0,.65), 0 6px 18px -8px #000;
 }
 .marquee .title { display: flex; justify-content: center; align-items: center; min-height: 0; }
-#mq { font-family: var(--marquee); font-size: clamp(22px, min(5vw, 7vh), 64px); line-height: 1.1; letter-spacing: .05em; color: #fff; text-shadow: 0 0 .06em #fff, 0 0 .22em var(--mq-a), 0 0 .7em var(--mq-b); display: inline-block; transition: text-shadow .6s; white-space: nowrap; max-width: 100%; pointer-events: none; }
+#mq { font-family: var(--marquee); font-size: clamp(18px, min(5vw, 7vh, calc(72vw / var(--len, 11))), 64px); line-height: 1.1; letter-spacing: .05em; color: #fff; text-shadow: 0 0 .06em #fff, 0 0 .22em var(--mq-a), 0 0 .7em var(--mq-b); display: inline-block; transition: text-shadow .6s; white-space: nowrap; max-width: 100%; pointer-events: none; }
 .rail { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .rail .side-l, .rail .side-r { display: flex; gap: 6px; align-items: center; }
 .cabinet-app.mac .marquee { padding-left: 84px; padding-right: 84px; }
@@ -242,8 +242,8 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .addgrid > * { min-width: 0; }
 .who { display: flex; flex-direction: column; gap: 8px; border-left: 4px solid var(--unknown); padding-left: 14px; font-size: 15px; text-shadow: 0 1px 3px #000; }
 .who .lbl { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); }
-.who b { font-family: var(--display); font-weight: 400; font-size: clamp(19px, 3.4cqw, 26px); color: var(--unknown); }
-.who .kfp { font-family: var(--pixel); font-size: 22px; line-height: 1; color: var(--unknown); letter-spacing: .04em; overflow-wrap: anywhere; }
+.who > b { font-family: var(--display); font-weight: 400; font-size: clamp(19px, 3.4cqw, 26px); color: var(--unknown); }
+.who > .kfp { font-family: var(--pixel); font-size: 22px; line-height: 1; color: var(--unknown); letter-spacing: .04em; overflow-wrap: anywhere; }
 .newkey { align-self: flex-start; font-size: 12px; font-weight: 800; color: var(--room); background: var(--unknown); border-radius: 999px; padding: 2px 10px; text-shadow: none; }
 .wants h3 { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); }
 .wants ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
@@ -371,11 +371,11 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .game-note { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 46ch; text-align: center; color: var(--soft); text-shadow: 0 1px 3px #000; }
 .game-note p { margin: 0; }
 .board { display: flex; align-items: center; justify-content: center; gap: clamp(18px, 3vw, 40px); min-width: 0; max-width: 100%; }
-.board .who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.board .who.l { align-items: flex-end; text-align: right; }
-.board .who small { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); white-space: nowrap; }
-.board .who b { font-family: var(--display); font-weight: 400; font-size: clamp(20px, min(3vw, 5vh), 38px); line-height: 1.05; color: #fff; text-shadow: 0 0 .35em var(--mq-a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; }
-.board .who.r b { color: #dff0ff; text-shadow: 0 0 .35em var(--mq-b); }
+.board .player { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.board .player.l { align-items: flex-end; text-align: right; }
+.board .player small { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); white-space: nowrap; }
+.board .player b { font-family: var(--display); font-weight: 400; font-size: clamp(20px, min(3vw, 5vh), 38px); line-height: 1.05; color: #fff; text-shadow: 0 0 .35em var(--mq-a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; }
+.board .player.r b { color: #dff0ff; text-shadow: 0 0 .35em var(--mq-b); }
 .board .tally { display: flex; align-items: center; gap: 14px; font-family: var(--pixel); font-size: clamp(40px, min(5vw, 8vh), 68px); line-height: 1; color: #fff; text-shadow: 0 0 .25em var(--mq-b); }
 .board .tally i { font-style: normal; font-size: .45em; color: var(--hi); }
 .panel.split { justify-content: space-between; gap: 18px; }
