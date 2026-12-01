@@ -154,6 +154,12 @@ fn setup_runs_after_the_footprint_snapshot_and_uninstall_restores_it() {
     );
     assert!(!fixture.store.data_dir(&installed.cartridge).exists());
     assert!(!fixture.store.footprint_dir(&installed.cartridge).exists());
+    for dir in [
+        fixture.store.data_dir(&installed.cartridge),
+        fixture.store.footprint_dir(&installed.cartridge),
+    ] {
+        assert!(!dir.parent().unwrap().exists());
+    }
     assert!(!fixture.store.unpacked(&installed.digest).exists());
     assert!(fixture.store.registry().entries.is_empty());
 }
