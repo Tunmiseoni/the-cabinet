@@ -202,6 +202,8 @@ pub struct SessionView {
     pub error: Option<String>,
     pub running: Vec<String>,
     pub ended: bool,
+    #[serde(skip)]
+    pub pids: Vec<u32>,
 }
 
 pub type Observer = Arc<dyn Fn(&SessionView) + Send + Sync>;
@@ -467,6 +469,7 @@ impl Actor {
                 .map(|kind| kind.step().as_str().to_string())
                 .collect(),
             ended: self.ended,
+            pids: self.programs.values().map(Supervised::pid).collect(),
         };
         let changed = {
             let mut current = self.view.lock_or_recover();
@@ -779,6 +782,7 @@ fn parts(role: Role, me: &Me, room: &Room) -> Parts {
         error: None,
         running: Vec::new(),
         ended: false,
+        pids: Vec::new(),
     }));
     Parts {
         events,

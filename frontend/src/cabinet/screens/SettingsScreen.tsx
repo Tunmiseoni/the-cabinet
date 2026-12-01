@@ -559,6 +559,16 @@ function App({ kit, updater }: { kit: Kit; updater: Updater }) {
         <label className="field check">
           <input
             type="checkbox"
+            checked={form.cabinetMode}
+            onChange={(event) =>
+              setForm({ ...form, cabinetMode: event.target.checked })
+            }
+          />
+          Show the game inside the cabinet during a match
+        </label>
+        <label className="field check">
+          <input
+            type="checkbox"
             checked={form.developerMode}
             onChange={(event) =>
               setForm({ ...form, developerMode: event.target.checked })

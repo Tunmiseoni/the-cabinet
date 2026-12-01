@@ -5,6 +5,7 @@ import { useScene, type Kit } from "../kit";
 import { colours } from "../look";
 import { cardKey, fromListed } from "../model";
 import { Ms } from "../parts";
+import { GameSlot } from "./GameSlot";
 import { sfx } from "../sound";
 import type { SessionView, Widget } from "../types";
 
@@ -74,13 +75,68 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
     (widget): widget is Extract<Widget, { kind: "button" }> =>
       widget.kind === "button",
   );
+  const [showRoom, setShowRoom] = useState(false);
+  const gameHere =
+    !ended &&
+    room.phase === "running" &&
+    Boolean(data.config.data?.cabinetMode);
+  const playing = gameHere && !showRoom;
+  const nameOf = (id: string) =>
+    id === me.id || id === me.name
+      ? "You"
+      : (room.members.find((member) => member.id === id)?.name ?? id);
+  const pingOf = (name: string | undefined) => {
+    const member = room.members.find((item) => item.name === name);
+    return member && member.id !== me.id ? data.ping(member.address) : null;
+  };
+  const seats = session.ui.find(
+    (widget): widget is Extract<Widget, { kind: "seats" }> =>
+      widget.kind === "seats" && widget.slots.length === 2,
+  );
+  const score = session.ui.find(
+    (widget): widget is Extract<Widget, { kind: "score" }> =>
+      widget.kind === "score",
+  );
+  const queue = session.ui.find(
+    (widget): widget is Extract<Widget, { kind: "queue" }> =>
+      widget.kind === "queue",
+  );
+  const prompt = session.ui.find(
+    (widget): widget is Extract<Widget, { kind: "prompt" }> =>
+      widget.kind === "prompt",
+  );
+  const side = (slot: { label: string; occupant?: string }) => {
+    const ms = pingOf(slot.occupant);
+    return {
+      name: slot.occupant ?? "Open",
+      label: ms !== null ? `${slot.label} · ${Math.round(ms)} ms` : slot.label,
+    };
+  };
 
   useScene(kit, {
     marquee: room.cartridge.title,
     colours: card.colours.marquee,
     ghost: card,
     dir: 1,
-    fight,
+    fight: fight && !playing,
+    board:
+      playing && seats
+        ? {
+            left: side(seats.slots[0]),
+            right: side(seats.slots[1]),
+            score: score ? [score.left, score.right] : null,
+          }
+        : null,
+    ticker: playing
+      ? {
+          queue: (queue?.names ?? []).map((name) =>
+            name === me.name ? "You" : name,
+          ),
+          prompt: prompt
+            ? `${prompt.target ? `${nameOf(prompt.target)} · ` : ""}${prompt.text}`
+            : null,
+        }
+      : null,
   });
 
   const toShelf = () => {
@@ -142,15 +198,25 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
             run: () => void cartridgeAction(buttons[0].id),
           }
         : null,
-    Y: styled
+    Y: gameHere
       ? {
-          label: plain
-            ? `${room.cartridge.title} style`
-            : "Plain cabinet style",
-          run: toggleStyle,
+          label: showRoom ? "Back to the game" : "Show the room",
+          run: () => {
+            sfx.select();
+            setShowRoom(!showRoom);
+          },
         }
-      : null,
+      : styled
+        ? {
+            label: plain
+              ? `${room.cartridge.title} style`
+              : "Plain cabinet style",
+            run: toggleStyle,
+          }
+        : null,
   });
+
+  if (playing) return <GameSlot />;
 
   const problem = session.error ?? room.message;
 
@@ -175,11 +241,7 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
           key={index}
           widget={widget}
           me={me.name}
-          nameOf={(id) =>
-            id === me.id || id === me.name
-              ? "You"
-              : (room.members.find((member) => member.id === id)?.name ?? id)
-          }
+          nameOf={nameOf}
           ping={(name) => {
             const member = room.members.find((item) => item.name === name);
             return member && member.id !== me.id

@@ -286,9 +286,33 @@ export function Cabinet({
         <header className="marquee" data-tauri-drag-region>
           {!MAC && <WindowButtons />}
           <div className="title" data-tauri-drag-region>
-            <span id="mq" key={flick} className="flick">
-              {scene.marquee}
-            </span>
+            {scene.board ? (
+              <div className="board" data-tauri-drag-region>
+                <div className="who l">
+                  <small>{scene.board.left.label}</small>
+                  <b>{scene.board.left.name}</b>
+                </div>
+                <div className="tally">
+                  {scene.board.score ? (
+                    <>
+                      <span>{scene.board.score[0]}</span>
+                      <i>VS</i>
+                      <span>{scene.board.score[1]}</span>
+                    </>
+                  ) : (
+                    <i>VS</i>
+                  )}
+                </div>
+                <div className="who r">
+                  <small>{scene.board.right.label}</small>
+                  <b>{scene.board.right.name}</b>
+                </div>
+              </div>
+            ) : (
+              <span id="mq" key={flick} className="flick">
+                {scene.marquee}
+              </span>
+            )}
           </div>
           <div className="rail" data-tauri-drag-region>
             <nav className="tabs side-l" aria-label="Screens">
@@ -376,7 +400,24 @@ export function Cabinet({
           </div>
         </div>
 
-        <footer className="panel">
+        <footer className={`panel${scene.ticker ? " split" : ""}`}>
+          {scene.ticker && (
+            <div className="ticker">
+              {scene.ticker.queue.length > 0 && (
+                <>
+                  Next up
+                  {scene.ticker.queue.map((name, index) => (
+                    <span key={`${name}-${index}`} className="chip">
+                      {name}
+                    </span>
+                  ))}
+                </>
+              )}
+              {scene.ticker.prompt && (
+                <span className="coin blink">{scene.ticker.prompt}</span>
+              )}
+            </div>
+          )}
           <div className="btns">
             {FACES.map((face) => {
               const control = controls[face];

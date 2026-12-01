@@ -16,10 +16,15 @@ pub struct CabinetStatus {
 }
 
 pub(crate) fn session_pids(app: &AppHandle) -> Vec<i32> {
+    let cartridge = crate::commands::cartridge::current_session(app)
+        .map(|session| session.view().pids)
+        .unwrap_or_default();
     session::status(app)
         .instances
         .iter()
-        .filter_map(|instance| instance.pid.map(|pid| pid as i32))
+        .filter_map(|instance| instance.pid)
+        .chain(cartridge)
+        .map(|pid| pid as i32)
         .collect()
 }
 

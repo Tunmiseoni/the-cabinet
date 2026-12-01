@@ -15,6 +15,19 @@ export interface Scene {
   > | null;
   dir: number;
   fight?: boolean;
+  board?: Board | null;
+  ticker?: Ticker | null;
+}
+
+export interface Board {
+  left: { name: string; label: string };
+  right: { name: string; label: string };
+  score: [number, number] | null;
+}
+
+export interface Ticker {
+  queue: string[];
+  prompt: string | null;
 }
 
 export interface Adding {
@@ -50,6 +63,8 @@ export function useScene(kit: Kit, scene: Scene): void {
     scene.ghost?.colours,
     scene.dir,
     scene.fight,
+    scene.board,
+    scene.ticker,
   ]);
   useEffect(() => {
     kit.setScene(scene);

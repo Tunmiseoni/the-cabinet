@@ -96,7 +96,7 @@ impl Default for Config {
             default_peer_ip: None,
             rtt_warn_ms: 150,
             poll_interval_secs: 10,
-            cabinet_mode: false,
+            cabinet_mode: true,
             retroarch_path: None,
             retroarch_core: None,
             retroarch_port: crate::constants::RETROARCH_DEFAULT_PORT,
