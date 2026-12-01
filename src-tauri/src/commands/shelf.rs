@@ -7,7 +7,7 @@ use crate::commands::cartridge::{
     busy, cabinet_version, current_session, install_file, with_store,
 };
 use crate::commands::config::load_config;
-use crate::error::CommandResult;
+use crate::error::{CabinetError, CommandResult};
 use crate::sync::MutexExt;
 use cabinet_cartridge::archive;
 use serde::Serialize;
@@ -72,7 +72,9 @@ pub fn router(app: &AppHandle) -> Arc<Router> {
     Arc::clone(&app.state::<Shelf>().router)
 }
 
-pub fn ensure_listening(app: &AppHandle) -> crate::error::Result<Vec<SocketAddr>> {
+pub fn ensure_listening(
+    app: &AppHandle,
+) -> crate::error::Result<(Vec<SocketAddr>, Option<CabinetError>)> {
     let cfg = load_config(app)?;
     let port = cfg.beacon_port;
     let tailnet = crate::net::provider(&cfg)
@@ -108,25 +110,33 @@ pub fn ensure_listening(app: &AppHandle) -> crate::error::Result<Vec<SocketAddr>
     }
     let current = listening.as_mut().expect("bound above");
     let bound = current.tailnet.as_ref().map(|(address, _)| *address);
+    let mut problem = None;
     if bound != tailnet {
         if let Some((_, beacon)) = current.tailnet.take() {
             beacon.stop();
         }
         if let Some(address) = tailnet {
-            let beacon = Beacon::serve(&[IpAddr::V4(address)], port, handler)?;
-            log::info!(
-                "listening for rooms and the shelf on {:?}",
-                beacon.local_addresses()
-            );
-            current.tailnet = Some((address, beacon));
+            match Beacon::serve(&[IpAddr::V4(address)], port, handler) {
+                Ok(beacon) => {
+                    log::info!(
+                        "listening for rooms and the shelf on {:?}",
+                        beacon.local_addresses()
+                    );
+                    current.tailnet = Some((address, beacon));
+                }
+                Err(err) => problem = Some(err),
+            }
         }
     }
-    Ok(current.addresses())
+    Ok((current.addresses(), problem))
 }
 
 fn listen_quietly(app: &AppHandle) {
     let state = app.state::<Shelf>();
-    let problem = ensure_listening(app).err().map(|err| err.to_string());
+    let problem = match ensure_listening(app) {
+        Ok((_, problem)) => problem.map(|err| err.to_string()),
+        Err(err) => Some(err.to_string()),
+    };
     let mut last = state.last_error.lock_or_recover();
     if problem != *last {
         if let Some(problem) = &problem {

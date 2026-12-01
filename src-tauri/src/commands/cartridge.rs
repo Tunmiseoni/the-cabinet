@@ -430,12 +430,16 @@ pub fn cartridge_host(
                 .is_some_and(|known| known == address.to_string())
         })
     });
-    let addresses = super::shelf::ensure_listening(&app)?;
+    let (addresses, problem) = super::shelf::ensure_listening(&app)?;
     if !addresses
         .iter()
         .any(|address| address.ip().to_string() == local.address)
     {
-        return Err(format!("this Cabinet is not listening on {}", local.address).into());
+        return Err(match problem {
+            Some(err) => err,
+            None => format!("this Cabinet is not listening on {}", local.address).into(),
+        }
+        .into());
     }
     let session = Session::host(
         prepared,

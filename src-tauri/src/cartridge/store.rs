@@ -311,6 +311,9 @@ impl Store {
         let data = self.data_dir(cartridge);
         archive::remove_tree(&data)
             .map_err(|err| format!("cannot remove {}: {err}", data.display()))?;
+        if let Some(publisher) = data.parent() {
+            let _ = std::fs::remove_dir(publisher);
+        }
         let referenced = self.registry.referenced_digests();
         for held in &entry.versions {
             if !referenced.contains(&held.digest) {

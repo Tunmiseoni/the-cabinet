@@ -265,6 +265,9 @@ pub fn uninstall(
     problems.extend(footprint::restore(&footprint)?);
     store.remove_entry(cartridge)?;
     footprint::forget(&footprint)?;
+    if let Some(publisher) = footprint.parent() {
+        let _ = std::fs::remove_dir(publisher);
+    }
     for problem in &problems {
         log::warn!("uninstall of {cartridge}: {problem}");
     }
