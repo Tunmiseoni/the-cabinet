@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Updater } from "@/lib/updater";
@@ -29,7 +35,11 @@ function WindowButtons() {
   const win = getCurrentWindow();
   return (
     <div className="winbtns">
-      <button type="button" aria-label="Minimise" onClick={() => void win.minimize()}>
+      <button
+        type="button"
+        aria-label="Minimise"
+        onClick={() => void win.minimize()}
+      >
         –
       </button>
       <button
@@ -89,15 +99,12 @@ export function Cabinet({
 
   const hasRoom = Boolean(data.session.data);
 
-  const go = useCallback(
-    (next: View) => {
-      setView((current) => {
-        if (current !== next && next === "add") setBack(current);
-        return next;
-      });
-    },
-    [],
-  );
+  const go = useCallback((next: View) => {
+    setView((current) => {
+      if (current !== next && next === "add") setBack(current);
+      return next;
+    });
+  }, []);
 
   const showToast = useCallback((text: string, error = false) => {
     setToast((prev) => ({ text, error, serial: (prev?.serial ?? 0) + 1 }));
@@ -204,7 +211,8 @@ export function Cabinet({
       }
     },
     toggleSound,
-    gamepad: () => showToast("Gamepad connected. A, B, X, Y and the d-pad work."),
+    gamepad: () =>
+      showToast("Gamepad connected. A, B, X, Y and the d-pad work."),
   });
 
   const kit: Kit = {
@@ -232,109 +240,115 @@ export function Cabinet({
   } as CSSProperties;
 
   return (
-    <div className={`cabinet-app${MAC ? " mac" : ""}`} style={cabStyle}>
-      <header className="marquee" data-tauri-drag-region>
-        {!MAC && <WindowButtons />}
-        <div className="title" data-tauri-drag-region>
-          <span id="mq" key={flick} className="flick">
-            {scene.marquee}
-          </span>
-        </div>
-        <div className="rail" data-tauri-drag-region>
-          <nav className="tabs side-l" aria-label="Screens">
-            {VIEWS.map((target) => (
-              <button
-                key={target}
-                type="button"
-                disabled={!enabled(target)}
-                aria-current={target === view ? "page" : undefined}
-                onClick={() => {
-                  sfx.select();
-                  go(target);
-                }}
-              >
-                {TAB_LABELS[target]}
-              </button>
-            ))}
-          </nav>
-          <div className="side-r">
-            {updater.update && !updater.installing && (
-              <button
-                type="button"
-                className="update"
-                onClick={() => void updater.install()}
-              >
-                Update to {updater.update.version}
-              </button>
-            )}
-            {updater.installing && <span className="help">Updating…</span>}
-            <button
-              type="button"
-              className="sound"
-              aria-pressed={sound}
-              onClick={toggleSound}
-            >
-              {sound ? "Sound on" : "Sound off"}
-            </button>
-            <button type="button" className="sound plain" onClick={onSettings}>
-              Settings
-            </button>
+    <div className="window" data-tauri-drag-region>
+      <div className={`cabinet-app${MAC ? " mac" : ""}`} style={cabStyle}>
+        <header className="marquee" data-tauri-drag-region>
+          {!MAC && <WindowButtons />}
+          <div className="title" data-tauri-drag-region>
+            <span id="mq" key={flick} className="flick">
+              {scene.marquee}
+            </span>
           </div>
-        </div>
-      </header>
-
-      <div className="bezel">
-        <div
-          className={`screen${scene.fight ? " fn" : ""}`}
-          data-view={view}
-          style={{ "--tint": scene.ghost?.colours.tint } as CSSProperties}
-        >
-          <Ghosts card={scene.ghost} dir={scene.dir} />
-          <div className="scrim" aria-hidden="true" />
-          <div className="fn-bg" aria-hidden="true">
-            <i className="red" />
-            <i className="blue" />
-            <i className="slash" />
-          </div>
-          <ControlsProvider publish={setControls}>
-            {view === "shelf" && <ShelfScreen kit={kit} />}
-            {view === "friends" && <FriendsScreen kit={kit} />}
-            {view === "room" && <RoomScreen kit={kit} />}
-            {view === "add" && <AddScreen kit={kit} />}
-          </ControlsProvider>
-          {busy && <span className="busy">Working…</span>}
-          {toast && (
-            <div
-              key={toast.serial}
-              className={`toast${toast.error ? " err" : ""}`}
-              role="status"
-            >
-              {toast.text}
+          <div className="rail" data-tauri-drag-region>
+            <nav className="tabs side-l" aria-label="Screens">
+              {VIEWS.map((target) => (
+                <button
+                  key={target}
+                  type="button"
+                  disabled={!enabled(target)}
+                  aria-current={target === view ? "page" : undefined}
+                  onClick={() => {
+                    sfx.select();
+                    go(target);
+                  }}
+                >
+                  {TAB_LABELS[target]}
+                </button>
+              ))}
+            </nav>
+            <div className="side-r">
+              {updater.update && !updater.installing && (
+                <button
+                  type="button"
+                  className="update"
+                  onClick={() => void updater.install()}
+                >
+                  Update to {updater.update.version}
+                </button>
+              )}
+              {updater.installing && <span className="help">Updating…</span>}
+              <button
+                type="button"
+                className="sound"
+                aria-pressed={sound}
+                onClick={toggleSound}
+              >
+                {sound ? "Sound on" : "Sound off"}
+              </button>
+              <button
+                type="button"
+                className="sound plain"
+                onClick={onSettings}
+              >
+                Settings
+              </button>
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </header>
 
-      <footer className="panel">
-        <div className="btns">
-          {FACES.map((face) => {
-            const control = controls[face];
-            return (
-              <button
-                key={face}
-                type="button"
-                className={`btn${down === face ? " down" : ""}`}
-                data-b={face}
-                disabled={!control || busy}
-                onClick={() => press(face)}
+        <div className="bezel">
+          <div
+            className={`screen${scene.fight ? " fn" : ""}`}
+            data-view={view}
+            style={{ "--tint": scene.ghost?.colours.tint } as CSSProperties}
+          >
+            <Ghosts card={scene.ghost} dir={scene.dir} />
+            <div className="scrim" aria-hidden="true" />
+            <div className="fn-bg" aria-hidden="true">
+              <i className="red" />
+              <i className="blue" />
+              <i className="slash" />
+            </div>
+            <ControlsProvider publish={setControls}>
+              {view === "shelf" && <ShelfScreen kit={kit} />}
+              {view === "friends" && <FriendsScreen kit={kit} />}
+              {view === "room" && <RoomScreen kit={kit} />}
+              {view === "add" && <AddScreen kit={kit} />}
+            </ControlsProvider>
+            {busy && <span className="busy">Working…</span>}
+            {toast && (
+              <div
+                key={toast.serial}
+                className={`toast${toast.error ? " err" : ""}`}
+                role="status"
               >
-                <span className="cap">{face}</span>
-                <span className="t">{control?.label ?? "—"}</span>
-              </button>
-            );
-          })}
+                {toast.text}
+              </div>
+            )}
+          </div>
         </div>
-      </footer>
+
+        <footer className="panel">
+          <div className="btns">
+            {FACES.map((face) => {
+              const control = controls[face];
+              return (
+                <button
+                  key={face}
+                  type="button"
+                  className={`btn${down === face ? " down" : ""}`}
+                  data-b={face}
+                  disabled={!control || busy}
+                  onClick={() => press(face)}
+                >
+                  <span className="cap">{face}</span>
+                  <span className="t">{control?.label ?? "—"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }

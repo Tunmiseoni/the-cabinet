@@ -25,9 +25,11 @@
 html, body { background: var(--room); }
 body { margin: 0; }
 html, body, #root { height: 100%; overflow: hidden; }
+.window { height: 100vh; padding: var(--frame); background: #000; --frame: clamp(6px, 0.9vw, 12px); }
 .cabinet-app {
   --mq-a: var(--neon); --mq-b: var(--blue);
-  height: 100vh; overflow: hidden; position: relative;
+  height: 100%; overflow: hidden; position: relative;
+  border-radius: 14px; box-shadow: inset 0 0 0 2px var(--trim), 0 0 40px -10px #000;
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
   background: linear-gradient(90deg, var(--cab-0), var(--cab-1) 4%, var(--cab-2) 50%, var(--cab-1) 96%, var(--cab-0)) var(--room);
   color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.45;
@@ -42,7 +44,7 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 /* ---------- marquee: the window's top edge and title bar ---------- */
 .marquee {
   position: relative; overflow: hidden; text-align: center;
-  display: grid; grid-template-rows: auto auto; gap: clamp(12px, 2.4vh, 24px);
+  display: grid; grid-template-rows: auto auto; gap: clamp(20px, 3.6vh, 38px);
   padding: clamp(14px, 2.6vh, 28px) 18px clamp(12px, 2vh, 20px);
   background: radial-gradient(120% 170% at 50% 135%, color-mix(in srgb, var(--mq-a) 18%, #1a1a1f) 0%, #08080a 66%);
   border-bottom: 2px solid var(--trim); box-shadow: inset 0 0 34px rgba(0,0,0,.65), 0 6px 18px -8px #000;
