@@ -316,11 +316,6 @@ export function Cabinet({
       </div>
 
       <footer className="panel">
-        <p className="help">
-          <kbd>←</kbd> <kbd>→</kbd> pick · <kbd>↑</kbd> <kbd>↓</kbd> friend ·{" "}
-          <kbd>Enter</kbd> A · <kbd>Esc</kbd> B · <kbd>1</kbd>–<kbd>4</kbd>{" "}
-          screens · <kbd>M</kbd> sound
-        </p>
         <div className="btns">
           {FACES.map((face) => {
             const control = controls[face];
