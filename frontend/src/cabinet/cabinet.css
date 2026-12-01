@@ -381,8 +381,25 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .panel.split { justify-content: space-between; gap: 18px; }
 .ticker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 14px; color: var(--soft); }
 .ticker .coin { font-size: 22px; }
-.v-settings .form { gap: 22px; }
-.v-settings .field { gap: 6px; }
-.v-settings .field.check { padding: 2px 0; }
-.v-settings .block { gap: 16px; }
-.v-settings .block h3:not(:first-child) { margin-top: 26px; }
+
+/* settings rows: what on the left, the control on the right */
+.group { display: flex; flex-direction: column; }
+.group + .group { margin-top: 30px; }
+.group h3 { margin: 0 0 4px; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,.07); cursor: default; }
+.group .setting:last-child { border-bottom: 0; }
+.setting .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setting .what b { font-weight: 600; font-size: 15px; color: var(--ink); }
+.setting .what small { font-size: 13px; color: var(--soft); max-width: 60ch; overflow-wrap: anywhere; }
+.setting input[type="text"] { width: 220px; font: 15px var(--body); color: var(--ink); background: rgba(var(--scrim), .8); border: 1px solid var(--trim); border-radius: 8px; padding: 7px 10px; }
+.setting input.short { width: 96px; font-family: var(--pixel); font-size: 19px; padding: 4px 10px; }
+.setting input[type="text"]:focus { outline: 2px solid var(--hi); outline-offset: 1px; }
+.setting .buttons { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.switch { appearance: none; -webkit-appearance: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 999px; background: rgba(255,255,255,.1); border: 1px solid var(--trim); cursor: pointer; transition: background .15s, border-color .15s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--neon-dim); transition: transform .15s, background .15s; }
+.switch:checked { background: rgba(154,208,255,.25); border-color: var(--blue); }
+.switch:checked::after { transform: translateX(18px); background: var(--blue); box-shadow: 0 0 8px var(--blue); }
+.switch:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
+.switch:disabled { opacity: .5; cursor: default; }
+@container (max-width: 560px) { .setting { grid-template-columns: minmax(0, 1fr); } .setting input[type="text"] { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }

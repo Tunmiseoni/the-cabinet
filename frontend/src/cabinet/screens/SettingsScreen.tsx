@@ -501,165 +501,242 @@ function Helper({ kit }: { kit: Kit }) {
   );
 }
 
+function Toggle({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="setting">
+      <span className="what">
+        <b>{label}</b>
+        <small>{hint}</small>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
+
+function TextSetting({
+  label,
+  hint,
+  value,
+  placeholder,
+  numeric,
+  onSave,
+}: {
+  label: string;
+  hint: string;
+  value: string;
+  placeholder?: string;
+  numeric?: boolean;
+  onSave: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    if (draft.trim() !== value) onSave(draft.trim());
+  };
+  return (
+    <label className="setting">
+      <span className="what">
+        <b>{label}</b>
+        <small>{hint}</small>
+      </span>
+      <input
+        type="text"
+        inputMode={numeric ? "numeric" : undefined}
+        className={numeric ? "short" : undefined}
+        placeholder={placeholder}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") setDraft(value);
+        }}
+      />
+    </label>
+  );
+}
+
 function App({ kit, updater }: { kit: Kit; updater: Updater }) {
   const config = kit.data.config.data;
-  const [form, setForm] = useState<Config | null>(config);
   const [version, setVersion] = useState("");
   const [note, setNote] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (config && !form) setForm(config);
-  }, [config, form]);
 
   useEffect(() => {
     void getVersion().then(setVersion).catch(() => undefined);
   }, []);
 
-  if (!form) return <p className="quiet">Loading…</p>;
+  if (!config) return <p className="quiet">Loading…</p>;
 
-  const save = () =>
+  const save = (change: Partial<Config>, saved: string) =>
     void kit.run(async () => {
-      kit.data.config.mutate(await setConfig(form));
-      sfx.select();
-      kit.toast("Saved.");
+      kit.data.config.mutate(await setConfig({ ...config, ...change }));
+      kit.toast(saved);
     });
 
   return (
     <div className="block">
-      <h3>You</h3>
-      <div className="form">
-        <label className="field">
-          <span>Your name</span>
-          <input
-            type="text"
-            placeholder="Your tailnet machine name"
-            value={form.handle ?? ""}
-            onChange={(event) =>
-              setForm({ ...form, handle: event.target.value || null })
-            }
-          />
-          <small>What friends see in rooms.</small>
-        </label>
-        <label className="field">
-          <span>Port</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            value={String(form.beaconPort)}
-            onChange={(event) => {
-              const port = Number.parseInt(event.target.value, 10);
-              setForm({ ...form, beaconPort: Number.isNaN(port) ? 0 : port });
-            }}
-          />
-          <small>
-            Where friends reach your shelf and rooms. Everyone in the group
-            must use the same one.
-          </small>
-        </label>
-        <label className="field check">
-          <input
-            type="checkbox"
-            checked={form.cabinetMode}
-            onChange={(event) =>
-              setForm({ ...form, cabinetMode: event.target.checked })
-            }
-          />
-          Show the game inside the cabinet during a match
-        </label>
-        <label className="field check">
-          <input
-            type="checkbox"
-            checked={form.developerMode}
-            onChange={(event) =>
-              setForm({ ...form, developerMode: event.target.checked })
-            }
-          />
-          Developer mode (local hosting, joining by address, the 1.x tools)
-        </label>
-        <label className="field check">
-          <input
-            type="checkbox"
-            checked={form.verboseLogging}
-            onChange={(event) =>
-              setForm({ ...form, verboseLogging: event.target.checked })
-            }
-          />
-          Detailed logs
-        </label>
-        <div>
-          <button
-            type="button"
-            className="pill"
-            disabled={kit.busy}
-            onClick={save}
-          >
-            Save
-          </button>
+      <section className="group" aria-label="You">
+        <h3>You</h3>
+        <TextSetting
+          label="Name"
+          hint="What friends see in rooms. Empty uses this computer's tailnet name."
+          placeholder="Tailnet name"
+          value={config.handle ?? ""}
+          onSave={(value) => save({ handle: value || null }, "Name saved.")}
+        />
+      </section>
+
+      <section className="group" aria-label="Playing">
+        <h3>Playing</h3>
+        <Toggle
+          label="Show the game inside the cabinet"
+          hint="During a match the game fills the screen and the score moves to the marquee."
+          checked={config.cabinetMode}
+          disabled={kit.busy}
+          onChange={(checked) =>
+            save(
+              { cabinetMode: checked },
+              checked
+                ? "Games now show inside the cabinet."
+                : "Games now open in their own window.",
+            )
+          }
+        />
+      </section>
+
+      <section className="group" aria-label="Updates">
+        <h3>Updates</h3>
+        <div className="setting">
+          <span className="what">
+            <b>The Cabinet {version}</b>
+            <small>
+              {updater.update
+                ? `Version ${updater.update.version} is ready to install.`
+                : updater.error
+                  ? updater.error
+                  : updater.upToDate
+                    ? "You have the latest version."
+                    : "Updates install in place and restart the app."}
+            </small>
+          </span>
+          {updater.update ? (
+            <button
+              type="button"
+              className="pill"
+              disabled={updater.installing}
+              onClick={() => void updater.install()}
+            >
+              {updater.installing ? "Updating…" : "Install and restart"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="pill"
+              disabled={updater.checking}
+              onClick={() => void updater.check()}
+            >
+              {updater.checking ? "Checking…" : "Check for updates"}
+            </button>
+          )}
         </div>
-      </div>
+      </section>
 
-      <h3>Updates</h3>
-      <div className="line">
-        <span>
-          The Cabinet {version}
-          {updater.update
-            ? ` · ${updater.update.version} is available`
-            : updater.upToDate
-              ? " · up to date"
-              : ""}
-          {updater.error && <span className="quiet"> · {updater.error}</span>}
-        </span>
-        {updater.update ? (
-          <button
-            type="button"
-            className="pill"
-            disabled={updater.installing}
-            onClick={() => void updater.install()}
-          >
-            {updater.installing ? "Updating…" : "Install and restart"}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="pill"
-            disabled={updater.checking}
-            onClick={() => void updater.check()}
-          >
-            {updater.checking ? "Checking…" : "Check now"}
-          </button>
-        )}
-      </div>
+      <section className="group" aria-label="Troubleshooting">
+        <h3>Troubleshooting</h3>
+        <Toggle
+          label="Detailed logs"
+          hint="Records more about what the app does. Turn on when chasing a problem."
+          checked={config.verboseLogging}
+          disabled={kit.busy}
+          onChange={(checked) =>
+            save(
+              { verboseLogging: checked },
+              checked ? "Detailed logs on." : "Detailed logs off.",
+            )
+          }
+        />
+        <div className="setting">
+          <span className="what">
+            <b>Logs</b>
+            <small>{note ?? "Send these to whoever is helping you."}</small>
+          </span>
+          <span className="buttons">
+            <button
+              type="button"
+              className="pill"
+              onClick={() =>
+                void openLogsDir()
+                  .then((dir) => setNote(`Opened ${dir}`))
+                  .catch((err) => setNote(String(err)))
+              }
+            >
+              Open folder
+            </button>
+            <button
+              type="button"
+              className="pill"
+              disabled={kit.busy}
+              onClick={() =>
+                void kit.run(async () => {
+                  const result = await collectDiagnostics();
+                  setNote(`Saved ${result.path}`);
+                })
+              }
+            >
+              Collect diagnostics
+            </button>
+          </span>
+        </div>
+      </section>
 
-      <h3>Logs</h3>
-      <div className="line">
-        <span className="quiet">{note ?? "For when something goes wrong."}</span>
-        <span className="buttons">
-          <button
-            type="button"
-            className="pill"
-            onClick={() =>
-              void openLogsDir()
-                .then((dir) => setNote(`Opened ${dir}`))
-                .catch((err) => setNote(String(err)))
+      <section className="group" aria-label="Advanced">
+        <h3>Advanced</h3>
+        <TextSetting
+          label="Port"
+          hint="Where friends reach your shelf and rooms. Everyone in the group must use the same one."
+          numeric
+          value={String(config.beaconPort)}
+          onSave={(value) => {
+            const port = Number.parseInt(value, 10);
+            if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+              kit.toast("The port must be a number from 1024 to 65535.", true);
+              return;
             }
-          >
-            Open logs folder
-          </button>
-          <button
-            type="button"
-            className="pill"
-            disabled={kit.busy}
-            onClick={() =>
-              void kit.run(async () => {
-                const result = await collectDiagnostics();
-                setNote(`Wrote ${result.path}`);
-              })
-            }
-          >
-            Collect diagnostics
-          </button>
-        </span>
-      </div>
+            save({ beaconPort: port }, "Port saved.");
+          }}
+        />
+        <Toggle
+          label="Developer mode"
+          hint="Hosting on this computer only, joining by address, and the 1.x tools. Turns itself off when the app restarts."
+          checked={config.developerMode}
+          disabled={kit.busy}
+          onChange={(checked) =>
+            save(
+              { developerMode: checked },
+              checked ? "Developer mode on." : "Developer mode off.",
+            )
+          }
+        />
+      </section>
     </div>
   );
 }
