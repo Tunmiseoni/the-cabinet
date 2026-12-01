@@ -120,12 +120,15 @@ pub struct Inspection {
 
 #[tauri::command(async)]
 pub fn cartridge_inspect(app: AppHandle, path: PathBuf) -> CommandResult<Inspection> {
-    let inspected = archive::inspect(&path, Some(&cabinet_version()))
-        .map_err(crate::error::CabinetError::from)?;
+    Ok(inspect_file(&app, &path)?)
+}
+
+pub(crate) fn inspect_file(app: &AppHandle, path: &Path) -> crate::error::Result<Inspection> {
+    let inspected = archive::inspect(path, Some(&cabinet_version()))?;
     let manifest = inspected.manifest;
     let cartridge = CartridgeRef::new(inspected.publisher.as_ref(), &manifest.id);
     let publisher = inspected.publisher.as_ref();
-    let (installed, trust, outlook) = with_store(&app, |store| {
+    let (installed, trust, outlook) = with_store(app, |store| {
         let registry = store.registry();
         Ok((
             registry

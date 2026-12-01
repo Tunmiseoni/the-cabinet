@@ -96,6 +96,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(log_plugin)
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(session::Session::default())
@@ -183,6 +184,7 @@ pub fn run() {
             commands::cartridge::cartridge_session,
             commands::shelf::shelf_browse,
             commands::shelf::shelf_fetch,
+            commands::shelf::shelf_stage,
             commands::shelf::shelf_accept_update,
             commands::shelf::cartridge_pin,
             commands::shelf::cartridge_set_private,

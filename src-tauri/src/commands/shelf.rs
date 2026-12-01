@@ -4,7 +4,7 @@ use crate::cartridge::shelf::{self, Looked, Offer, OpenRoom, Peer, ShelfReply, S
 use crate::cartridge::store::Installed;
 use crate::cartridge::trust::{Approval, Outlook, Standing};
 use crate::commands::cartridge::{
-    busy, cabinet_version, current_session, install_file, with_store,
+    busy, cabinet_version, current_session, inspect_file, install_file, with_store, Inspection,
 };
 use crate::commands::config::load_config;
 use crate::error::{CabinetError, CommandResult};
@@ -22,6 +22,7 @@ use tauri::{AppHandle, Manager};
 
 const WAITING_DIR: &str = "waiting";
 const FETCH_DIR: &str = "fetch";
+const STAGED_DIR: &str = "staged";
 
 #[derive(Default)]
 pub struct Shelf {
@@ -282,6 +283,21 @@ pub fn shelf_browse(app: AppHandle, hosts: Option<Vec<String>>) -> CommandResult
     })
 }
 
+fn pick<'a>(
+    offers: &'a [Offer],
+    publisher: &str,
+    id: &str,
+    digest: Option<&str>,
+) -> crate::error::Result<&'a Offer> {
+    match digest {
+        Some(digest) => offers
+            .iter()
+            .find(|offer| offer.digest == digest && offer.publisher == publisher && offer.id == id),
+        None => shelf::newest(offers, publisher, id),
+    }
+    .ok_or_else(|| format!("nobody online shares {id} by {publisher}").into())
+}
+
 #[tauri::command(async)]
 pub fn shelf_fetch(
     app: AppHandle,
@@ -293,13 +309,7 @@ pub fn shelf_fetch(
     approval: Option<Approval>,
 ) -> CommandResult<Installed> {
     let (offers, _) = shelf::browse(&peers(&app, hosts)?);
-    let offer = match &digest {
-        Some(digest) => offers.iter().find(|offer| {
-            &offer.digest == digest && offer.publisher == publisher && offer.id == id
-        }),
-        None => shelf::newest(&offers, &publisher, &id),
-    }
-    .ok_or_else(|| format!("nobody online shares {id} by {publisher}"))?;
+    let offer = pick(&offers, &publisher, &id, digest.as_deref())?;
     Ok(fetch_and_install(
         &app,
         &offer.holders,
@@ -307,6 +317,32 @@ pub fn shelf_fetch(
         settings,
         &approval.unwrap_or_default(),
     )?)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Staged {
+    pub path: PathBuf,
+    pub inspection: Inspection,
+}
+
+#[tauri::command(async)]
+pub fn shelf_stage(
+    app: AppHandle,
+    publisher: String,
+    id: String,
+    digest: Option<String>,
+    hosts: Option<Vec<String>>,
+) -> CommandResult<Staged> {
+    let (offers, _) = shelf::browse(&peers(&app, hosts)?);
+    let offer = pick(&offers, &publisher, &id, digest.as_deref())?;
+    let path = shelf_path(&app, STAGED_DIR, &offer.digest)?;
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    shelf::download(&offer.holders, &offer.digest, &path)?;
+    let inspection = inspect_file(&app, &path)?;
+    Ok(Staged { path, inspection })
 }
 
 #[tauri::command(async)]
