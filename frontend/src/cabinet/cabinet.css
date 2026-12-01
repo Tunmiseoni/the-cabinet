@@ -385,3 +385,4 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .v-settings .field { gap: 6px; }
 .v-settings .field.check { padding: 2px 0; }
 .v-settings .block { gap: 16px; }
+.v-settings .block h3:not(:first-child) { margin-top: 26px; }
