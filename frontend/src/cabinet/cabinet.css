@@ -381,3 +381,7 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .panel.split { justify-content: space-between; gap: 18px; }
 .ticker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 14px; color: var(--soft); }
 .ticker .coin { font-size: 22px; }
+.v-settings .form { gap: 22px; }
+.v-settings .field { gap: 6px; }
+.v-settings .field.check { padding: 2px 0; }
+.v-settings .block { gap: 16px; }
