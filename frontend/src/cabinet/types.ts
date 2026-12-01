@@ -3,7 +3,7 @@ export const SESSION_EVENT = "cartridge://session";
 export interface Look {
   label: [string, string];
   marquee?: [string, string] | null;
-  roomStyle?: string | null;
+  room_style?: string | null;
 }
 
 export type Standing = "unsigned" | "unknown" | "trusted";

@@ -36,8 +36,8 @@ export function colours(
   const label = look?.label ?? derived(id);
   const trusted = standing === "trusted";
   const roomStyle =
-    look?.roomStyle && ROOM_STYLES.includes(look.roomStyle)
-      ? look.roomStyle
+    look?.room_style && ROOM_STYLES.includes(look.room_style)
+      ? look.room_style
       : null;
   return {
     label,
