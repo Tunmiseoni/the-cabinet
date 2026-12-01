@@ -1,0 +1,316 @@
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { Updater } from "@/lib/updater";
+import { cartridgeInspect } from "./api";
+import { FACES, ControlsProvider, type Controls, type Face } from "./controls";
+import { useCabinetData } from "./data";
+import { useCabinetInput } from "./input";
+import { VIEWS, type Adding, type Kit, type Scene, type View } from "./kit";
+import { HOUSE } from "./look";
+import { Ghosts } from "./parts";
+import { setSound, sfx, soundOn } from "./sound";
+import { AddScreen } from "./screens/AddScreen";
+import { FriendsScreen } from "./screens/FriendsScreen";
+import { RoomScreen } from "./screens/RoomScreen";
+import { ShelfScreen } from "./screens/ShelfScreen";
+import "./cabinet.css";
+
+const TAB_LABELS: Record<View, string> = {
+  shelf: "Shelf",
+  friends: "Friends' shelves",
+  room: "Room",
+  add: "Add cartridge",
+};
+
+const TOAST_MS = 2800;
+const ERROR_TOAST_MS = 6000;
+
+interface Toast {
+  text: string;
+  error: boolean;
+  serial: number;
+}
+
+export function Cabinet({
+  updater,
+  onSettings,
+}: {
+  updater: Updater;
+  onSettings: () => void;
+}) {
+  const data = useCabinetData();
+  const [view, setView] = useState<View>("shelf");
+  const [back, setBack] = useState<View>("shelf");
+  const [controls, setControls] = useState<Controls>({});
+  const [scene, setScene] = useState<Scene>({
+    marquee: "The Cabinet",
+    colours: HOUSE,
+    ghost: null,
+    dir: 1,
+  });
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [sound, setSoundState] = useState(soundOn());
+  const [down, setDown] = useState<Face | null>(null);
+  const [shelfIndex, setShelfIndex] = useState(0);
+  const [friendIndex, setFriendIndex] = useState(0);
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const [flick, setFlick] = useState(0);
+  const busyRef = useRef(false);
+
+  const hasRoom = Boolean(data.session.data);
+
+  const go = useCallback(
+    (next: View) => {
+      setView((current) => {
+        if (current !== next && next === "add") setBack(current);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const showToast = useCallback((text: string, error = false) => {
+    setToast((prev) => ({ text, error, serial: (prev?.serial ?? 0) + 1 }));
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(
+      () => setToast(null),
+      toast.error ? ERROR_TOAST_MS : TOAST_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const run = useCallback(
+    async (task: () => Promise<void>) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        await task();
+      } catch (err) {
+        sfx.deny();
+        showToast(String(err), true);
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [showToast],
+  );
+
+  const showOnShelf = useCallback(
+    (key: string) => {
+      const index = data.cards.findIndex((card) => card.key === key);
+      if (index >= 0) setShelfIndex(index);
+      go("shelf");
+    },
+    [data.cards, go],
+  );
+
+  const pickFile = useCallback(() => {
+    void run(async () => {
+      const path = await open({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "Cartridge", extensions: ["cart"] }],
+      });
+      if (typeof path !== "string") return;
+      const inspection = await cartridgeInspect(path);
+      setAdding({ path, inspection, from: null });
+      go("add");
+    });
+  }, [run, go]);
+
+  useEffect(() => {
+    if (data.live && view !== "room") go("room");
+  }, [Boolean(data.live)]);
+
+  useEffect(() => {
+    if (!hasRoom && view === "room") go("shelf");
+  }, [hasRoom, view, go]);
+
+  useEffect(() => {
+    setFlick((value) => value + 1);
+  }, [scene.marquee]);
+
+  const press = (face: Face) => {
+    const control = controls[face];
+    if (!control || busyRef.current) {
+      sfx.deny();
+      return;
+    }
+    setDown(face);
+    setTimeout(() => setDown(null), 120);
+    control.run();
+  };
+
+  const enabled = (target: View) => target !== "room" || hasRoom;
+
+  const switchScreen = (step: -1 | 1) => {
+    const usable = VIEWS.filter(enabled);
+    const at = usable.indexOf(view);
+    sfx.select();
+    go(usable[(at + step + usable.length) % usable.length]);
+  };
+
+  const toggleSound = () => {
+    const next = !soundOn();
+    setSound(next);
+    setSoundState(next);
+  };
+
+  useCabinetInput({
+    press,
+    move: (step) => controls.move?.(step),
+    moveVertical: (step) => controls.moveVertical?.(step),
+    screen: switchScreen,
+    screenAt: (index) => {
+      const target = VIEWS[index];
+      if (target && enabled(target)) {
+        sfx.select();
+        go(target);
+      }
+    },
+    toggleSound,
+    gamepad: () => showToast("Gamepad connected. A, B, X, Y and the d-pad work."),
+  });
+
+  const kit: Kit = {
+    data,
+    busy,
+    go,
+    back,
+    toast: showToast,
+    run,
+    setScene,
+    shelfIndex,
+    setShelfIndex,
+    showOnShelf,
+    friendIndex,
+    setFriendIndex,
+    adding,
+    setAdding,
+    pickFile,
+    developer: Boolean(data.config.data?.developerMode),
+  };
+
+  const cabStyle = {
+    "--mq-a": scene.colours[0],
+    "--mq-b": scene.colours[1],
+  } as CSSProperties;
+
+  return (
+    <div className="cabinet-app">
+      <div className="wrap">
+        <div className="topbar">
+          <nav className="tabs" aria-label="Screens">
+            {VIEWS.map((target) => (
+              <button
+                key={target}
+                type="button"
+                disabled={!enabled(target)}
+                aria-current={target === view ? "page" : undefined}
+                onClick={() => {
+                  sfx.select();
+                  go(target);
+                }}
+              >
+                {TAB_LABELS[target]}
+              </button>
+            ))}
+          </nav>
+          <div className="right">
+            {updater.update && !updater.installing && (
+              <button
+                type="button"
+                className="update"
+                onClick={() => void updater.install()}
+              >
+                Update to {updater.update.version}
+              </button>
+            )}
+            {updater.installing && <span className="help">Updating…</span>}
+            <button
+              type="button"
+              className="sound"
+              aria-pressed={sound}
+              onClick={toggleSound}
+            >
+              {sound ? "Sound on" : "Sound off"}
+            </button>
+            <button type="button" className="sound" onClick={onSettings}>
+              Settings
+            </button>
+          </div>
+        </div>
+        <p className="help">
+          <kbd>←</kbd> <kbd>→</kbd> pick · <kbd>↑</kbd> <kbd>↓</kbd> pick a
+          friend · <kbd>Enter</kbd> A · <kbd>Esc</kbd> B · <kbd>X</kbd>{" "}
+          <kbd>Y</kbd> · <kbd>1</kbd>–<kbd>4</kbd> screens · <kbd>M</kbd> sound.
+          A gamepad works too (bumpers switch screens).
+        </p>
+
+        <div className="cab" style={cabStyle}>
+          <div className="marquee">
+            <span id="mq" key={flick} className="flick">
+              {scene.marquee}
+            </span>
+          </div>
+          <div className="bezel">
+            <div
+              className={`screen${scene.fight ? " fn" : ""}`}
+              data-view={view}
+              style={{ "--tint": scene.ghost?.colours.tint } as CSSProperties}
+            >
+              <Ghosts card={scene.ghost} dir={scene.dir} />
+              <div className="scrim" aria-hidden="true" />
+              <div className="fn-bg" aria-hidden="true">
+                <i className="red" />
+                <i className="blue" />
+                <i className="slash" />
+              </div>
+              <ControlsProvider publish={setControls}>
+                {view === "shelf" && <ShelfScreen kit={kit} />}
+                {view === "friends" && <FriendsScreen kit={kit} />}
+                {view === "room" && <RoomScreen kit={kit} />}
+                {view === "add" && <AddScreen kit={kit} />}
+              </ControlsProvider>
+              {busy && <span className="busy">Working…</span>}
+              {toast && (
+                <div
+                  key={toast.serial}
+                  className={`toast${toast.error ? " err" : ""}`}
+                  role="status"
+                >
+                  {toast.text}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="btns">
+            {FACES.map((face) => {
+              const control = controls[face];
+              return (
+                <button
+                  key={face}
+                  type="button"
+                  className={`btn${down === face ? " down" : ""}`}
+                  data-b={face}
+                  disabled={!control || busy}
+                  onClick={() => press(face)}
+                >
+                  <span className="cap">{face}</span>
+                  <span className="t">{control?.label ?? "—"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,202 @@
+export const SESSION_EVENT = "cartridge://session";
+
+export interface Look {
+  label: [string, string];
+  marquee?: [string, string] | null;
+  roomStyle?: string | null;
+}
+
+export type Standing = "unsigned" | "unknown" | "trusted";
+export type Grant = "none" | "granted" | "withheld";
+export type Outlook =
+  | "none"
+  | "approved"
+  | "needs_approval"
+  | "needs_trust"
+  | "unsigned";
+
+export interface PublisherView {
+  standing: Standing;
+  fingerprint: string | null;
+  name: string | null;
+}
+
+export interface CartridgeRef {
+  publisher: string;
+  id: string;
+}
+
+export interface Held {
+  version: string;
+  digest: string;
+  fetchedAt: number;
+  lastUsedByRoomAt: number | null;
+}
+
+export interface Waiting {
+  version: string;
+  digest: string;
+  seenAt: number;
+}
+
+export interface Entry {
+  cartridge: CartridgeRef;
+  versions: Held[];
+  active: string | null;
+  pinned: string | null;
+  private: boolean;
+  settings: Record<string, unknown>;
+  waiting: Waiting | null;
+}
+
+export type SettingType = "dir" | "file" | "string" | "bool" | "choice";
+
+export interface Setting {
+  key: string;
+  label: string;
+  type: SettingType;
+  required: boolean;
+  options: string[];
+  detect: string | null;
+}
+
+export interface Listed {
+  entry: Entry;
+  trust: PublisherView;
+  grant: Grant;
+  title: string | null;
+  look: Look | null;
+  settingsSchema: Setting[];
+}
+
+export interface Inspection {
+  id: string;
+  version: string;
+  title: string;
+  description: string | null;
+  digest: string;
+  publisher: string;
+  trust: PublisherView;
+  platforms: string[];
+  available: boolean;
+  capabilityLines: string[];
+  outlook: Outlook;
+  settings: Setting[];
+  look: Look | null;
+  installed: boolean;
+}
+
+export interface Approval {
+  trustPublisher?: string | null;
+  capabilities?: boolean;
+}
+
+export interface Installed {
+  cartridge: CartridgeRef;
+  version: string;
+  digest: string;
+  new: boolean;
+  capabilities: Grant;
+  caProblem: string | null;
+}
+
+export interface Peer {
+  name: string;
+  host: string;
+  port: number;
+}
+
+export type Phase = "gathering" | "running" | "closed";
+
+export interface OpenRoom {
+  publisher: string;
+  id: string;
+  title: string;
+  version: string;
+  digest: string;
+  phase: Phase;
+  members: number;
+  maxMembers: number;
+}
+
+export interface Looked {
+  peer: Peer;
+  error: string | null;
+  room: OpenRoom | null;
+}
+
+export interface Offer {
+  publisher: string;
+  id: string;
+  title: string;
+  version: string;
+  digest: string;
+  size: number;
+  look: Look | null;
+  holders: Peer[];
+  standing: Standing;
+  publisherName: string | null;
+  held: boolean;
+}
+
+export interface ShelfView {
+  offers: Offer[];
+  peers: Looked[];
+}
+
+export interface Staged {
+  path: string;
+  inspection: Inspection;
+}
+
+export type MemberStatus = "joined" | "starting" | "ready" | "error" | "exited";
+
+export interface RoomMember {
+  id: string;
+  name: string;
+  address: string;
+  status: MemberStatus;
+  message: string | null;
+}
+
+export interface Room {
+  roomId: string;
+  host: string;
+  cartridge: CartridgeRef & { version: string; digest: string; title: string };
+  maxMembers: number;
+  phase: Phase;
+  members: RoomMember[];
+  message: string | null;
+}
+
+export type Widget =
+  | { kind: "seats"; slots: { label: string; occupant?: string }[] }
+  | { kind: "score"; left: number; right: number; label?: string }
+  | { kind: "queue"; names: string[] }
+  | { kind: "prompt"; text: string; target?: string }
+  | { kind: "text"; value: string }
+  | { kind: "button"; id: string; label: string };
+
+export interface SessionView {
+  role: "host" | "member";
+  me: { id: string; name: string };
+  room: Room;
+  ui: Widget[];
+  error: string | null;
+  running: string[];
+  ended: boolean;
+}
+
+export interface HelperStatus {
+  supported: boolean;
+  installed: boolean;
+  ready: boolean;
+  expectedVersion: number;
+  error: string | null;
+}
+
+export interface TrustedPublisher {
+  key: { key: string };
+  name: string;
+  trustedAt: number;
+}

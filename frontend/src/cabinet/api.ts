@@ -1,0 +1,88 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  Approval,
+  HelperStatus,
+  Inspection,
+  Installed,
+  Listed,
+  SessionView,
+  ShelfView,
+  Staged,
+  TrustedPublisher,
+} from "./types";
+
+type Settings = Record<string, unknown>;
+
+export const cartridgeList = () => invoke<Listed[]>("cartridge_list");
+
+export const cartridgeInspect = (path: string) =>
+  invoke<Inspection>("cartridge_inspect", { path });
+
+export const cartridgeInstall = (
+  path: string,
+  settings: Settings | null,
+  approval: Approval,
+) => invoke<Installed>("cartridge_install", { path, settings, approval });
+
+export const cartridgeSetSettings = (
+  publisher: string,
+  id: string,
+  settings: Settings,
+) => invoke<void>("cartridge_set_settings", { publisher, id, settings });
+
+export const cartridgeUninstall = (publisher: string, id: string) =>
+  invoke<string[]>("cartridge_uninstall", { publisher, id });
+
+export const cartridgeSetPrivate = (
+  publisher: string,
+  id: string,
+  isPrivate: boolean,
+) =>
+  invoke<void>("cartridge_set_private", {
+    publisher,
+    id,
+    private: isPrivate,
+  });
+
+export const cartridgePublishers = () =>
+  invoke<TrustedPublisher[]>("cartridge_publishers");
+
+export const cartridgeForgetPublisher = (publisher: string) =>
+  invoke<void>("cartridge_forget_publisher", { publisher });
+
+export const cartridgeApproveCapabilities = (publisher: string, id: string) =>
+  invoke<void>("cartridge_approve_capabilities", { publisher, id });
+
+export const shelfBrowse = () => invoke<ShelfView>("shelf_browse");
+
+export const shelfFetch = (publisher: string, id: string, digest: string) =>
+  invoke<Installed>("shelf_fetch", { publisher, id, digest });
+
+export const shelfStage = (publisher: string, id: string, digest: string) =>
+  invoke<Staged>("shelf_stage", { publisher, id, digest });
+
+export const shelfAcceptUpdate = (publisher: string, id: string) =>
+  invoke<Installed>("shelf_accept_update", { publisher, id });
+
+export const cartridgeHost = (publisher: string, id: string, loopback = false) =>
+  invoke<SessionView>("cartridge_host", { publisher, id, loopback });
+
+export const cartridgeJoin = (host: string, port: number, loopback = false) =>
+  invoke<SessionView>("cartridge_join", { host, port, loopback });
+
+export const cartridgeStart = () => invoke<void>("cartridge_start");
+
+export const cartridgeAction = (id: string) =>
+  invoke<void>("cartridge_action", { id });
+
+export const cartridgeStop = () =>
+  invoke<SessionView | null>("cartridge_stop");
+
+export const cartridgeSession = () =>
+  invoke<SessionView | null>("cartridge_session");
+
+export const helperStatus = () => invoke<HelperStatus>("helper_status");
+
+export const helperInstall = () => invoke<HelperStatus>("helper_install");
+
+export const helperUninstall = () => invoke<HelperStatus>("helper_uninstall");
