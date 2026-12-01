@@ -44,6 +44,12 @@ export const cartridgeSetPrivate = (
     private: isPrivate,
   });
 
+export const cartridgePin = (
+  publisher: string,
+  id: string,
+  digest: string | null,
+) => invoke<void>("cartridge_pin", { publisher, id, digest });
+
 export const cartridgePublishers = () =>
   invoke<TrustedPublisher[]>("cartridge_publishers");
 

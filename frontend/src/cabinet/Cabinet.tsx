@@ -7,6 +7,7 @@ import {
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useTauriEvent } from "@/lib/hooks";
 import type { Updater } from "@/lib/updater";
 import { cartridgeInspect } from "./api";
 import { FACES, ControlsProvider, type Controls, type Face } from "./controls";
@@ -62,6 +63,36 @@ function WindowButtons() {
   );
 }
 
+interface Progress {
+  label: string;
+  done: number;
+  total: number | null;
+  finished: boolean;
+}
+
+function Busy({ progress }: { progress: Progress | null }) {
+  if (!progress || progress.finished) {
+    return <span className="busy">Working…</span>;
+  }
+  const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+  const percent = progress.total
+    ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+    : null;
+  return (
+    <div className="busy progress" role="status">
+      <span>
+        {progress.label} ·{" "}
+        {percent !== null ? `${percent}%` : `${mb(progress.done)} MB`}
+      </span>
+      {percent !== null && (
+        <i>
+          <b style={{ width: `${percent}%` }} />
+        </i>
+      )}
+    </div>
+  );
+}
+
 const TOAST_MS = 2800;
 const ERROR_TOAST_MS = 6000;
 
@@ -97,6 +128,8 @@ export function Cabinet({
   const [adding, setAdding] = useState<Adding | null>(null);
   const [flick, setFlick] = useState(0);
   const busyRef = useRef(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  useTauriEvent<Progress>("cabinet://progress", setProgress);
 
   const hasRoom = Boolean(data.session.data);
 
@@ -134,6 +167,7 @@ export function Cabinet({
       } finally {
         busyRef.current = false;
         setBusy(false);
+        setProgress(null);
       }
     },
     [showToast],
@@ -329,7 +363,7 @@ export function Cabinet({
               <SettingsScreen kit={kit} updater={updater} onLegacy={onLegacy} />
             )}
             </ControlsProvider>
-            {busy && <span className="busy">Working…</span>}
+            {busy && <Busy progress={progress} />}
             {toast && (
               <div
                 key={toast.serial}

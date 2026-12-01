@@ -8,6 +8,7 @@ import {
   cartridgeApproveCapabilities,
   cartridgeForgetPublisher,
   cartridgeJoin,
+  cartridgePin,
   cartridgePublishers,
   cartridgeSetPrivate,
   cartridgeSetSettings,
@@ -187,14 +188,50 @@ function CartridgeDetail({ kit, listed }: { kit: Kit; listed: Listed }) {
           fingerprint={card.fingerprint}
         />
       </div>
-      <p className="quiet">
-        {entry.versions
-          .map(
-            (held) =>
-              `v${held.version}${held.digest === entry.active ? " (in use)" : ""}${held.digest === entry.pinned ? " (pinned)" : ""}`,
-          )
-          .join(" · ")}
-      </p>
+      <div className="versions">
+        <span className="quiet">
+          {entry.pinned
+            ? "Pinned: it stays on this version until you unpin it."
+            : "Follows the newest version you have."}
+        </span>
+        {entry.versions.map((held) => {
+          const pinned = held.digest === entry.pinned;
+          return (
+            <div key={held.digest} className="line">
+              <span>
+                v{held.version}
+                {held.digest === entry.active && (
+                  <span className="quiet"> · in use</span>
+                )}
+                {pinned && <span className="quiet"> · pinned</span>}
+              </span>
+              <button
+                type="button"
+                className="pill"
+                aria-pressed={pinned}
+                disabled={kit.busy || inUse}
+                onClick={() =>
+                  void kit.run(async () => {
+                    await cartridgePin(
+                      card.publisher,
+                      card.id,
+                      pinned ? null : held.digest,
+                    );
+                    await refresh();
+                    kit.toast(
+                      pinned
+                        ? `${card.title} follows the newest version again.`
+                        : `${card.title} stays on v${held.version}.`,
+                    );
+                  })
+                }
+              >
+                {pinned ? "Unpin" : "Pin"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
 
       {card.standing === "unknown" && (
         <div className="form">

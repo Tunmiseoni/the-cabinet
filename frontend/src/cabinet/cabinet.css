@@ -360,3 +360,8 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .detail .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .detail .name { font-family: var(--display); font-weight: 400; font-size: 26px; }
 @container (max-width: 560px) { .v-settings { grid-template-columns: minmax(0, 1fr); } .sections { flex-direction: row; flex-wrap: wrap; position: static; } }
+
+.busy.progress { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 16px; }
+.busy.progress i { display: block; width: 180px; height: 6px; border-radius: 3px; background: rgba(154,208,255,.15); overflow: hidden; }
+.busy.progress b { display: block; height: 100%; background: var(--blue); box-shadow: 0 0 8px var(--blue); transition: width .15s; }
+.versions { display: flex; flex-direction: column; gap: 2px; }

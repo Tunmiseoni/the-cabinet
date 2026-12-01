@@ -494,7 +494,14 @@ fn fetch_from(
         .with_config()
         .limit(remaining + 1)
         .reader();
-    let copied = std::io::copy(&mut (&mut reader).take(remaining + 1), &mut file);
+    let mut counted = crate::progress::Counted::new(
+        &mut file,
+        format!("Fetching from {}", peer.name),
+        start,
+        Some(length),
+    );
+    let copied = std::io::copy(&mut (&mut reader).take(remaining + 1), &mut counted);
+    drop(counted);
     file.flush()
         .map_err(|err| format!("cannot write the download: {err}"))?;
     let copied = copied.map_err(|err| format!("{} stopped sending: {err}", peer.name))?;

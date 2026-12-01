@@ -14,6 +14,7 @@ mod net;
 mod netplay;
 mod probe;
 mod process;
+mod progress;
 mod providers;
 mod roms;
 mod session;
@@ -104,7 +105,11 @@ pub fn run() {
         .manage(commands::cartridge::Cartridges::default())
         .manage(commands::shelf::Shelf::default())
         .setup(|app| {
-            use tauri::Manager;
+            use tauri::{Emitter, Manager};
+            let progress_app = app.handle().clone();
+            progress::set_sink(Box::new(move |report| {
+                let _ = progress_app.emit("cabinet://progress", report);
+            }));
             let dir = app.path().app_config_dir()?;
             migrate_legacy_config_dir(&dir);
 
