@@ -15,7 +15,12 @@
       {
         "title": "The Cabinet",
         "width": 1000,
-        "height": 700
+        "height": 700,
+        "minWidth": 720,
+        "minHeight": 520,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "backgroundColor": "#0b0b0d"
       }
     ],
     "security": {
