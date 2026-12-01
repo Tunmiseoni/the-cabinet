@@ -10,7 +10,7 @@ use crate::cartridge::trust::{self, Approval, Grant, Outlook, PublisherView, Tru
 use crate::commands::config::load_config;
 use crate::error::CommandResult;
 use crate::sync::MutexExt;
-use cabinet_cartridge::manifest::{Capabilities, Setting};
+use cabinet_cartridge::manifest::{Capabilities, Look, Setting};
 use cabinet_cartridge::{archive, Platform, Version};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -114,6 +114,7 @@ pub struct Inspection {
     pub capability_lines: Vec<String>,
     pub outlook: Outlook,
     pub settings: Vec<Setting>,
+    pub look: Option<Look>,
     pub installed: bool,
 }
 
@@ -148,6 +149,7 @@ pub fn cartridge_inspect(app: AppHandle, path: PathBuf) -> CommandResult<Inspect
         outlook,
         capabilities: manifest.capabilities,
         settings: manifest.settings,
+        look: manifest.look,
         installed,
     })
 }
@@ -198,6 +200,7 @@ pub struct Listed {
     pub trust: PublisherView,
     pub grant: Grant,
     pub title: Option<String>,
+    pub look: Option<Look>,
     pub settings_schema: Vec<Setting>,
 }
 
@@ -220,6 +223,7 @@ pub fn cartridge_list(app: AppHandle) -> CommandResult<Vec<Listed>> {
                         .publisher_view(entry.publisher_key.as_ref()),
                     grant: store.grant(entry),
                     title: manifest.as_ref().map(|manifest| manifest.title.clone()),
+                    look: manifest.as_ref().and_then(|manifest| manifest.look.clone()),
                     settings_schema: manifest
                         .map(|manifest| manifest.settings)
                         .unwrap_or_default(),

@@ -21,6 +21,8 @@ pub struct Manifest {
     #[serde(default)]
     pub room: RoomSpec,
     #[serde(default)]
+    pub look: Option<Look>,
+    #[serde(default)]
     pub settings: Vec<Setting>,
     #[serde(default)]
     pub programs: BTreeMap<String, Program>,
@@ -64,6 +66,16 @@ impl Default for RoomSpec {
             late_join: LateJoin::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    pub label: [String; 2],
+    #[serde(default)]
+    pub marquee: Option<[String; 2]>,
+    #[serde(default)]
+    pub room_style: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 use crate::beacon::{Beacon, Router};
 use crate::cartridge::registry::{CartridgeRef, Waiting, UNSIGNED};
-use crate::cartridge::shelf::{self, Looked, Offer, Peer, ShelfReply, Source};
+use crate::cartridge::shelf::{self, Looked, Offer, OpenRoom, Peer, ShelfReply, Source};
 use crate::cartridge::store::Installed;
 use crate::cartridge::trust::{Approval, Outlook, Standing};
 use crate::commands::cartridge::{
@@ -10,6 +10,7 @@ use crate::commands::config::load_config;
 use crate::error::{CabinetError, CommandResult};
 use crate::sync::MutexExt;
 use cabinet_cartridge::archive;
+use cabinet_cartridge::protocol::Role;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +55,10 @@ impl Source for AppSource {
             protocol: shelf::PROTOCOL,
             app: env!("CARGO_PKG_VERSION").to_string(),
             items: with_store(&self.0, |store| Ok(shelf::adverts(store))).unwrap_or_default(),
+            room: current_session(&self.0)
+                .map(|session| session.view())
+                .filter(|view| view.role == Role::Host)
+                .and_then(|view| OpenRoom::of(&view.room)),
         }
     }
 

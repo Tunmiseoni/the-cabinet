@@ -1,6 +1,8 @@
 use super::registry::{CartridgeRef, Registry, UNSIGNED};
+use super::room::{Phase, Room};
 use super::store::Store;
 use crate::beacon::Handler;
+use cabinet_cartridge::manifest::{LateJoin, Look};
 use cabinet_cartridge::{archive, Version};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +25,38 @@ pub struct Advert {
     pub version: Version,
     pub digest: String,
     pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenRoom {
+    pub publisher: String,
+    pub id: String,
+    pub title: String,
+    pub version: Version,
+    pub digest: String,
+    pub phase: Phase,
+    pub members: usize,
+    pub max_members: u32,
+    pub late_join: LateJoin,
+}
+
+impl OpenRoom {
+    pub fn of(room: &Room) -> Option<Self> {
+        (room.phase != Phase::Closed).then(|| Self {
+            publisher: room.cartridge.publisher.clone(),
+            id: room.cartridge.id.clone(),
+            title: room.cartridge.title.clone(),
+            version: room.cartridge.version.clone(),
+            digest: room.cartridge.digest.clone(),
+            phase: room.phase,
+            members: room.members.len(),
+            max_members: room.max_members,
+            late_join: room.late_join,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +65,8 @@ pub struct ShelfReply {
     pub protocol: u32,
     pub app: String,
     pub items: Vec<Advert>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<OpenRoom>,
 }
 
 pub fn adverts(store: &Store) -> Vec<Advert> {
@@ -56,6 +92,7 @@ pub fn adverts(store: &Store) -> Vec<Advert> {
                 version: held.version.clone(),
                 digest: held.digest.clone(),
                 size,
+                look: manifest.look,
             });
         }
     }
@@ -242,6 +279,7 @@ pub fn shelf(peer: &Peer) -> Result<ShelfReply, String> {
 pub struct Looked {
     pub peer: Peer,
     pub error: Option<String>,
+    pub room: Option<OpenRoom>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -253,6 +291,7 @@ pub struct Offer {
     pub version: Version,
     pub digest: String,
     pub size: u64,
+    pub look: Option<Look>,
     pub holders: Vec<Peer>,
 }
 
@@ -272,6 +311,7 @@ pub fn browse(peers: &[Peer]) -> (Vec<Offer>, Vec<Looked>) {
         .map(|(peer, reply)| Looked {
             peer: peer.clone(),
             error: reply.as_ref().err().cloned(),
+            room: reply.as_ref().ok().and_then(|reply| reply.room.clone()),
         })
         .collect();
     (merge(replies), looked)
@@ -296,6 +336,7 @@ fn merge(replies: Vec<(Peer, Result<ShelfReply, String>)>) -> Vec<Offer> {
                     version: advert.version,
                     digest: advert.digest,
                     size: advert.size,
+                    look: advert.look,
                     holders: Vec::new(),
                 });
             if !offer.holders.contains(&peer) {
