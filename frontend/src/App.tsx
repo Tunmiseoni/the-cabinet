@@ -1,37 +1,22 @@
 import { useEffect, useState } from "react";
 import { Cabinet } from "@/cabinet/Cabinet";
-import { SettingsDialog } from "@/components/SettingsDialog";
-import { Toaster } from "@/components/ui/sonner";
+import { LegacyApp } from "@/components/LegacyApp";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { getConfig, setConfig as saveConfig } from "@/lib/api";
-import { useInvoke } from "@/lib/query";
 import { useUpdater } from "@/lib/updater";
-import type { Config } from "@/lib/types";
 
 function App() {
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [legacy, setLegacy] = useState(false);
   const updater = useUpdater();
-  const configQuery = useInvoke("config", getConfig);
 
   useEffect(() => {
     document.documentElement.classList.add("dark");
   }, []);
 
-  const handleSaveConfig = async (next: Config) => {
-    configQuery.mutate(await saveConfig(next));
-  };
+  if (legacy) return <LegacyApp onClose={() => setLegacy(false)} />;
 
   return (
     <TooltipProvider>
-      <Cabinet updater={updater} onSettings={() => setSettingsOpen(true)} />
-      <SettingsDialog
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        config={configQuery.data}
-        onSave={handleSaveConfig}
-        updater={updater}
-      />
-      <Toaster position="bottom-right" />
+      <Cabinet updater={updater} onLegacy={() => setLegacy(true)} />
     </TooltipProvider>
   );
 }

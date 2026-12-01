@@ -273,10 +273,27 @@ pub fn cartridge_uninstall(
     })?)
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublisherListed {
+    pub fingerprint: String,
+    pub name: String,
+    pub trusted_at: u64,
+}
+
 #[tauri::command(async)]
-pub fn cartridge_publishers(app: AppHandle) -> CommandResult<Vec<TrustedPublisher>> {
+pub fn cartridge_publishers(app: AppHandle) -> CommandResult<Vec<PublisherListed>> {
     Ok(with_store(&app, |store| {
-        Ok(store.registry().publishers.clone())
+        Ok(store
+            .registry()
+            .publishers
+            .iter()
+            .map(|publisher: &TrustedPublisher| PublisherListed {
+                fingerprint: publisher.key.fingerprint(),
+                name: publisher.name.clone(),
+                trusted_at: publisher.trusted_at,
+            })
+            .collect())
     })?)
 }
 

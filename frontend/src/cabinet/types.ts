@@ -196,7 +196,7 @@ export interface HelperStatus {
 }
 
 export interface TrustedPublisher {
-  key: { key: string };
+  fingerprint: string;
   name: string;
   trustedAt: number;
 }

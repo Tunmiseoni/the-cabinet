@@ -1,0 +1,679 @@
+import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import { collectDiagnostics, openLogsDir, setConfig } from "@/lib/api";
+import { useInvoke } from "@/lib/query";
+import type { Config } from "@/lib/types";
+import type { Updater } from "@/lib/updater";
+import {
+  cartridgeApproveCapabilities,
+  cartridgeForgetPublisher,
+  cartridgeJoin,
+  cartridgePublishers,
+  cartridgeSetPrivate,
+  cartridgeSetSettings,
+  cartridgeTrustPublisher,
+  cartridgeUninstall,
+  helperInstall,
+  helperStatus,
+  helperUninstall,
+  shelfAcceptUpdate,
+} from "../api";
+import { useControls } from "../controls";
+import { useScene, type Kit } from "../kit";
+import { HOUSE, longKey } from "../look";
+import { fromListed } from "../model";
+import { Seal } from "../parts";
+import { sfx } from "../sound";
+import type { Listed } from "../types";
+import { cleaned, SettingsFields, type Values } from "./SettingsFields";
+
+type Section = "cartridges" | "publishers" | "helper" | "app" | "developer";
+
+const SECTION_LABELS: Record<Section, string> = {
+  cartridges: "Cartridges",
+  publishers: "Publishers",
+  helper: "Helper",
+  app: "App",
+  developer: "Developer",
+};
+
+export function SettingsScreen({
+  kit,
+  updater,
+  onLegacy,
+}: {
+  kit: Kit;
+  updater: Updater;
+  onLegacy: () => void;
+}) {
+  const sections: Section[] = [
+    "cartridges",
+    "publishers",
+    "helper",
+    "app",
+    ...(kit.developer ? (["developer"] as const) : []),
+  ];
+  const [section, setSection] = useState<Section>("cartridges");
+  const at = Math.max(0, sections.indexOf(section));
+
+  useScene(kit, {
+    marquee: "Settings",
+    colours: HOUSE,
+    ghost: null,
+    dir: 1,
+  });
+
+  useControls({
+    B: {
+      label: "Back",
+      run: () => {
+        sfx.back();
+        kit.go(kit.back);
+      },
+    },
+    moveVertical: (step) => {
+      const next = at + step;
+      if (next < 0 || next >= sections.length) {
+        sfx.deny();
+        return;
+      }
+      sfx.move();
+      setSection(sections[next]);
+    },
+  });
+
+  return (
+    <section className="v v-settings" aria-label="Settings">
+      <nav className="sections" aria-label="Settings sections">
+        {sections.map((item) => (
+          <button
+            key={item}
+            type="button"
+            className="fr"
+            aria-current={item === sections[at] ? "true" : undefined}
+            onClick={() => {
+              sfx.select();
+              setSection(item);
+            }}
+          >
+            <span className="nm">{SECTION_LABELS[item]}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="pane">
+        {sections[at] === "cartridges" && <Cartridges kit={kit} />}
+        {sections[at] === "publishers" && <Publishers kit={kit} />}
+        {sections[at] === "helper" && <Helper kit={kit} />}
+        {sections[at] === "app" && <App kit={kit} updater={updater} />}
+        {sections[at] === "developer" && (
+          <Developer kit={kit} onLegacy={onLegacy} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Cartridges({ kit }: { kit: Kit }) {
+  const listed = (kit.data.list.data ?? []).filter(
+    (item) => item.entry.active,
+  );
+  const [picked, setPicked] = useState<string | null>(null);
+  const current =
+    listed.find(
+      (item) =>
+        `${item.entry.cartridge.publisher}/${item.entry.cartridge.id}` ===
+        picked,
+    ) ?? listed[0];
+
+  if (!current) {
+    return (
+      <div className="block">
+        <h3>Cartridges</h3>
+        <p className="quiet">Nothing on your shelf yet.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="block">
+      <h3>Cartridges</h3>
+      <div className="picker">
+        {listed.map((item) => {
+          const key = `${item.entry.cartridge.publisher}/${item.entry.cartridge.id}`;
+          return (
+            <button
+              key={key}
+              type="button"
+              className="pill"
+              aria-pressed={item === current}
+              onClick={() => setPicked(key)}
+            >
+              {item.title ?? item.entry.cartridge.id}
+            </button>
+          );
+        })}
+      </div>
+      <CartridgeDetail
+        key={`${current.entry.cartridge.publisher}/${current.entry.cartridge.id}`}
+        kit={kit}
+        listed={current}
+      />
+    </div>
+  );
+}
+
+function CartridgeDetail({ kit, listed }: { kit: Kit; listed: Listed }) {
+  const card = fromListed(listed);
+  const { entry } = listed;
+  const [values, setValues] = useState<Values>(entry.settings);
+  const [name, setName] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const inUse =
+    kit.data.live?.room.cartridge.publisher === card.publisher &&
+    kit.data.live?.room.cartridge.id === card.id;
+
+  const refresh = async () => {
+    await kit.data.list.refresh();
+    void kit.data.shelf.refresh();
+  };
+
+  return (
+    <div className="detail">
+      <div className="head">
+        <b className="name">{card.title}</b>
+        <Seal
+          standing={card.standing}
+          name={card.publisherName}
+          fingerprint={card.fingerprint}
+        />
+      </div>
+      <p className="quiet">
+        {entry.versions
+          .map(
+            (held) =>
+              `v${held.version}${held.digest === entry.active ? " (in use)" : ""}${held.digest === entry.pinned ? " (pinned)" : ""}`,
+          )
+          .join(" · ")}
+      </p>
+
+      {card.standing === "unknown" && (
+        <div className="form">
+          <label className="field">
+            <span>Trust this publisher as</span>
+            <div className="row2">
+              <input
+                type="text"
+                placeholder="A name you'll recognise"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+              <button
+                type="button"
+                className="pill"
+                disabled={!name.trim() || kit.busy}
+                onClick={() =>
+                  void kit.run(async () => {
+                    await cartridgeTrustPublisher(card.publisher, name.trim());
+                    await refresh();
+                    kit.toast(`You now trust ${name.trim()}.`);
+                  })
+                }
+              >
+                Trust
+              </button>
+            </div>
+            <small>
+              Key {longKey(card.fingerprint)}. Trusting it lets its cartridges
+              make the changes they ask for, once you approve them.
+            </small>
+          </label>
+        </div>
+      )}
+
+      {listed.grant === "withheld" && card.standing === "trusted" && (
+        <div className="line">
+          <span>Its special changes are switched off.</span>
+          <button
+            type="button"
+            className="pill"
+            disabled={kit.busy}
+            onClick={() =>
+              void kit.run(async () => {
+                await cartridgeApproveCapabilities(card.publisher, card.id);
+                await refresh();
+                kit.toast(`${card.title}'s changes are approved.`);
+              })
+            }
+          >
+            Approve them
+          </button>
+        </div>
+      )}
+
+      {entry.waiting && (
+        <div className="line">
+          <span>
+            Update {entry.waiting.version} is waiting: it asks for new changes.
+          </span>
+          <button
+            type="button"
+            className="pill"
+            disabled={kit.busy || inUse}
+            onClick={() =>
+              void kit.run(async () => {
+                await shelfAcceptUpdate(card.publisher, card.id);
+                await refresh();
+                kit.toast(`${card.title} ${entry.waiting?.version} is ready.`);
+              })
+            }
+          >
+            Accept update
+          </button>
+        </div>
+      )}
+
+      {listed.settingsSchema.length > 0 && (
+        <div className="form">
+          <SettingsFields
+            schema={listed.settingsSchema}
+            values={values}
+            onChange={setValues}
+          />
+          <div>
+            <button
+              type="button"
+              className="pill"
+              disabled={kit.busy}
+              onClick={() =>
+                void kit.run(async () => {
+                  await cartridgeSetSettings(
+                    card.publisher,
+                    card.id,
+                    cleaned(values),
+                  );
+                  await refresh();
+                  sfx.select();
+                  kit.toast("Settings saved.");
+                })
+              }
+            >
+              Save settings
+            </button>
+          </div>
+        </div>
+      )}
+
+      <label className="field check">
+        <input
+          type="checkbox"
+          checked={!entry.private}
+          disabled={kit.busy}
+          onChange={(event) =>
+            void kit.run(async () => {
+              await cartridgeSetPrivate(
+                card.publisher,
+                card.id,
+                !event.target.checked,
+              );
+              await refresh();
+            })
+          }
+        />
+        Share it on my shelf so friends can pull it
+      </label>
+
+      <div className="line">
+        <span className="quiet">
+          {inUse
+            ? "In use by your room."
+            : "Removes it and undoes what it set up on this computer."}
+        </span>
+        <button
+          type="button"
+          className="pill danger"
+          disabled={kit.busy || inUse}
+          onClick={() => {
+            if (!confirm) {
+              setConfirm(true);
+              return;
+            }
+            void kit.run(async () => {
+              const warnings = await cartridgeUninstall(card.publisher, card.id);
+              await refresh();
+              sfx.back();
+              kit.toast(
+                warnings.length
+                  ? `${card.title} removed. ${warnings.join(" ")}`
+                  : `${card.title} removed.`,
+                warnings.length > 0,
+              );
+            });
+          }}
+          onBlur={() => setConfirm(false)}
+        >
+          {confirm ? "Press again to uninstall" : "Uninstall"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Publishers({ kit }: { kit: Kit }) {
+  const publishers = useInvoke("publishers", cartridgePublishers);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const list = publishers.data ?? [];
+  return (
+    <div className="block">
+      <h3>Publishers you trust</h3>
+      <p className="quiet">
+        Their cartridges may make the changes you approved, and their updates
+        arrive by themselves. Forgetting one switches those changes off again.
+      </p>
+      {list.length === 0 && <p className="quiet">None yet.</p>}
+      {list.map((publisher) => (
+        <div key={publisher.fingerprint} className="line">
+          <span>
+            <b>{publisher.name}</b>{" "}
+            <span className="kfp">{longKey(publisher.fingerprint)}</span>
+            <small className="quiet">
+              {" "}
+              · since {new Date(publisher.trustedAt).toLocaleDateString()}
+            </small>
+          </span>
+          <button
+            type="button"
+            className="pill danger"
+            disabled={kit.busy}
+            onBlur={() => setConfirm(null)}
+            onClick={() => {
+              if (confirm !== publisher.fingerprint) {
+                setConfirm(publisher.fingerprint);
+                return;
+              }
+              void kit.run(async () => {
+                await cartridgeForgetPublisher(publisher.fingerprint);
+                await publishers.refresh();
+                await kit.data.list.refresh();
+                kit.toast(`Forgot ${publisher.name}.`);
+              });
+            }}
+          >
+            {confirm === publisher.fingerprint ? "Press again to forget" : "Forget"}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Helper({ kit }: { kit: Kit }) {
+  const status = useInvoke("helper", helperStatus);
+  const helper = status.data;
+  const state = !helper
+    ? "Checking…"
+    : !helper.supported
+      ? "Not available on this computer."
+      : helper.ready
+        ? "Installed and running."
+        : helper.installed
+          ? "Installed, but not answering."
+          : "Not installed.";
+  return (
+    <div className="block">
+      <h3>Helper</h3>
+      <p className="quiet">
+        A small background service that makes the temporary system changes
+        some cartridges need, such as pointing a game's server name at the
+        room's host. It undoes each change when you leave the room, and
+        cartridges never get administrator rights themselves. Cartridges
+        that need no changes work without it.
+      </p>
+      <p>
+        <b>{state}</b>
+        {helper?.error && <span className="quiet"> {helper.error}</span>}
+      </p>
+      {helper?.supported && (
+        <div className="line">
+          <span className="quiet">
+            {helper.installed
+              ? "Removing it undoes anything it still holds."
+              : "Installing asks for your computer's administrator password once."}
+          </span>
+          <button
+            type="button"
+            className={`pill${helper.installed ? " danger" : ""}`}
+            disabled={kit.busy}
+            onClick={() =>
+              void kit.run(async () => {
+                status.mutate(
+                  helper.installed ? await helperUninstall() : await helperInstall(),
+                );
+                kit.toast(helper.installed ? "Helper removed." : "Helper installed.");
+              })
+            }
+          >
+            {helper.installed
+              ? "Remove helper"
+              : helper.ready
+                ? "Reinstall"
+                : "Install helper"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function App({ kit, updater }: { kit: Kit; updater: Updater }) {
+  const config = kit.data.config.data;
+  const [form, setForm] = useState<Config | null>(config);
+  const [version, setVersion] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (config && !form) setForm(config);
+  }, [config, form]);
+
+  useEffect(() => {
+    void getVersion().then(setVersion).catch(() => undefined);
+  }, []);
+
+  if (!form) return <p className="quiet">Loading…</p>;
+
+  const save = () =>
+    void kit.run(async () => {
+      kit.data.config.mutate(await setConfig(form));
+      sfx.select();
+      kit.toast("Saved.");
+    });
+
+  return (
+    <div className="block">
+      <h3>You</h3>
+      <div className="form">
+        <label className="field">
+          <span>Your name</span>
+          <input
+            type="text"
+            placeholder="Your tailnet machine name"
+            value={form.handle ?? ""}
+            onChange={(event) =>
+              setForm({ ...form, handle: event.target.value || null })
+            }
+          />
+          <small>What friends see in rooms.</small>
+        </label>
+        <label className="field">
+          <span>Port</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={String(form.beaconPort)}
+            onChange={(event) => {
+              const port = Number.parseInt(event.target.value, 10);
+              setForm({ ...form, beaconPort: Number.isNaN(port) ? 0 : port });
+            }}
+          />
+          <small>
+            Where friends reach your shelf and rooms. Everyone in the group
+            must use the same one.
+          </small>
+        </label>
+        <label className="field check">
+          <input
+            type="checkbox"
+            checked={form.developerMode}
+            onChange={(event) =>
+              setForm({ ...form, developerMode: event.target.checked })
+            }
+          />
+          Developer mode (local hosting, joining by address, the 1.x tools)
+        </label>
+        <label className="field check">
+          <input
+            type="checkbox"
+            checked={form.verboseLogging}
+            onChange={(event) =>
+              setForm({ ...form, verboseLogging: event.target.checked })
+            }
+          />
+          Detailed logs
+        </label>
+        <div>
+          <button
+            type="button"
+            className="pill"
+            disabled={kit.busy}
+            onClick={save}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+
+      <h3>Updates</h3>
+      <div className="line">
+        <span>
+          The Cabinet {version}
+          {updater.update
+            ? ` · ${updater.update.version} is available`
+            : updater.upToDate
+              ? " · up to date"
+              : ""}
+          {updater.error && <span className="quiet"> · {updater.error}</span>}
+        </span>
+        {updater.update ? (
+          <button
+            type="button"
+            className="pill"
+            disabled={updater.installing}
+            onClick={() => void updater.install()}
+          >
+            {updater.installing ? "Updating…" : "Install and restart"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="pill"
+            disabled={updater.checking}
+            onClick={() => void updater.check()}
+          >
+            {updater.checking ? "Checking…" : "Check now"}
+          </button>
+        )}
+      </div>
+
+      <h3>Logs</h3>
+      <div className="line">
+        <span className="quiet">{note ?? "For when something goes wrong."}</span>
+        <span className="buttons">
+          <button
+            type="button"
+            className="pill"
+            onClick={() =>
+              void openLogsDir()
+                .then((dir) => setNote(`Opened ${dir}`))
+                .catch((err) => setNote(String(err)))
+            }
+          >
+            Open logs folder
+          </button>
+          <button
+            type="button"
+            className="pill"
+            disabled={kit.busy}
+            onClick={() =>
+              void kit.run(async () => {
+                const result = await collectDiagnostics();
+                setNote(`Wrote ${result.path}`);
+              })
+            }
+          >
+            Collect diagnostics
+          </button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Developer({ kit, onLegacy }: { kit: Kit; onLegacy: () => void }) {
+  const port = kit.data.config.data?.beaconPort ?? 0;
+  const [address, setAddress] = useState("127.0.0.1");
+  const [loopback, setLoopback] = useState(true);
+  return (
+    <div className="block">
+      <h3>Join a room by address</h3>
+      <div className="form">
+        <label className="field">
+          <span>Host</span>
+          <div className="row2">
+            <input
+              type="text"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+            <button
+              type="button"
+              className="pill"
+              disabled={kit.busy || Boolean(kit.data.live) || !address.trim()}
+              onClick={() =>
+                void kit.run(async () => {
+                  const [host, given] = address.trim().split(":");
+                  const session = await cartridgeJoin(
+                    host,
+                    given ? Number.parseInt(given, 10) : port,
+                    loopback,
+                  );
+                  kit.data.session.mutate(session);
+                  sfx.coin();
+                  kit.go("room");
+                })
+              }
+            >
+              Join
+            </button>
+          </div>
+          <small>Port {port} unless you add one, as in 127.0.0.1:{port}.</small>
+        </label>
+        <label className="field check">
+          <input
+            type="checkbox"
+            checked={loopback}
+            onChange={(event) => setLoopback(event.target.checked)}
+          />
+          Join without the tailnet (this computer only)
+        </label>
+      </div>
+      <h3>1.x tools</h3>
+      <div className="line">
+        <span className="quiet">
+          The old RetroArch launcher and dev pair, until 2.0 replaces them.
+        </span>
+        <button type="button" className="pill" onClick={onLegacy}>
+          Open 1.x tools
+        </button>
+      </div>
+    </div>
+  );
+}

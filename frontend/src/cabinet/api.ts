@@ -47,6 +47,9 @@ export const cartridgeSetPrivate = (
 export const cartridgePublishers = () =>
   invoke<TrustedPublisher[]>("cartridge_publishers");
 
+export const cartridgeTrustPublisher = (publisher: string, name: string) =>
+  invoke<void>("cartridge_trust_publisher", { publisher, name });
+
 export const cartridgeForgetPublisher = (publisher: string) =>
   invoke<void>("cartridge_forget_publisher", { publisher });
 

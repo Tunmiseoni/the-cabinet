@@ -3,7 +3,7 @@ import type { CabinetData } from "./data";
 import type { Card } from "./model";
 import type { Inspection } from "./types";
 
-export type View = "shelf" | "friends" | "room" | "add";
+export type View = "shelf" | "friends" | "room" | "add" | "settings";
 export const VIEWS: View[] = ["shelf", "friends", "room", "add"];
 
 export interface Scene {

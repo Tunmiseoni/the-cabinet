@@ -19,10 +19,11 @@ import { setSound, sfx, soundOn } from "./sound";
 import { AddScreen } from "./screens/AddScreen";
 import { FriendsScreen } from "./screens/FriendsScreen";
 import { RoomScreen } from "./screens/RoomScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
 import { ShelfScreen } from "./screens/ShelfScreen";
 import "./cabinet.css";
 
-const TAB_LABELS: Record<View, string> = {
+const TAB_LABELS: Record<string, string> = {
   shelf: "Shelf",
   friends: "Friends' shelves",
   room: "Room",
@@ -72,10 +73,10 @@ interface Toast {
 
 export function Cabinet({
   updater,
-  onSettings,
+  onLegacy,
 }: {
   updater: Updater;
-  onSettings: () => void;
+  onLegacy: () => void;
 }) {
   const data = useCabinetData();
   const [view, setView] = useState<View>("shelf");
@@ -101,7 +102,8 @@ export function Cabinet({
 
   const go = useCallback((next: View) => {
     setView((current) => {
-      if (current !== next && next === "add") setBack(current);
+      if (current !== next && (next === "add" || next === "settings") && current !== "add" && current !== "settings")
+          setBack(current);
       return next;
     });
   }, []);
@@ -288,7 +290,11 @@ export function Cabinet({
               <button
                 type="button"
                 className="sound plain"
-                onClick={onSettings}
+                aria-current={view === "settings" ? "page" : undefined}
+                onClick={() => {
+                  sfx.select();
+                  go(view === "settings" ? back : "settings");
+                }}
               >
                 Settings
               </button>
@@ -314,6 +320,9 @@ export function Cabinet({
               {view === "friends" && <FriendsScreen kit={kit} />}
               {view === "room" && <RoomScreen kit={kit} />}
               {view === "add" && <AddScreen kit={kit} />}
+            {view === "settings" && (
+              <SettingsScreen kit={kit} updater={updater} onLegacy={onLegacy} />
+            )}
             </ControlsProvider>
             {busy && <span className="busy">Working…</span>}
             {toast && (
