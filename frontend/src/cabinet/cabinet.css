@@ -42,8 +42,8 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 /* ---------- marquee: the window's top edge and title bar ---------- */
 .marquee {
   position: relative; overflow: hidden; text-align: center;
-  display: grid; grid-template-rows: auto auto; gap: 2px;
-  padding: clamp(6px, 1.4vh, 14px) 12px clamp(6px, 1.2vh, 10px);
+  display: grid; grid-template-rows: auto auto; gap: clamp(12px, 2.4vh, 24px);
+  padding: clamp(14px, 2.6vh, 28px) 18px clamp(12px, 2vh, 20px);
   background: radial-gradient(120% 170% at 50% 135%, color-mix(in srgb, var(--mq-a) 18%, #1a1a1f) 0%, #08080a 66%);
   border-bottom: 2px solid var(--trim); box-shadow: inset 0 0 34px rgba(0,0,0,.65), 0 6px 18px -8px #000;
 }
@@ -71,7 +71,7 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .help kbd { font-family: var(--pixel); font-size: 14px; background: rgba(255,255,255,.07); border: 1px solid var(--trim); border-radius: 4px; padding: 0 4px; color: var(--ink); }
 
 /* ---------- the screen fills the middle ---------- */
-.bezel { min-height: 0; display: flex; background: var(--bez); margin: clamp(6px, 1.2vh, 12px) clamp(10px, 1.4vw, 18px) 0; border-radius: 20px; padding: clamp(6px, 1.2vh, 14px); box-shadow: inset 0 0 0 3px var(--rim), inset 0 12px 34px #000; }
+.bezel { min-height: 0; display: flex; background: var(--bez); margin: clamp(12px, 2vh, 22px) clamp(14px, 1.8vw, 24px) 0; border-radius: 20px; padding: clamp(6px, 1.2vh, 14px); box-shadow: inset 0 0 0 3px var(--rim), inset 0 12px 34px #000; }
 .screen {
   container-type: size; position: relative; overflow: hidden; isolation: isolate; flex: 1; min-height: 0;
   border-radius: 16px / 20px;
@@ -257,7 +257,7 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 7; width: max-content; max-width: calc(100% - 24px); background: rgba(4,5,6,.94); border: 1px solid var(--blue); color: var(--ink); border-radius: 10px; padding: 8px 14px; font-size: 14px; box-shadow: 0 0 18px rgba(154,208,255,.3); text-align: center; }
 
 /* ---------- face buttons ---------- */
-.panel { display: flex; justify-content: center; padding: clamp(6px, 1.2vh, 14px) clamp(14px, 2vw, 26px) clamp(8px, 1.4vh, 16px); }
+.panel { display: flex; justify-content: center; padding: clamp(12px, 2vh, 22px) clamp(14px, 2vw, 26px) clamp(14px, 2.2vh, 24px); }
 .btns { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 6px clamp(8px, 2.4vw, 30px); }
 .btn { display: inline-flex; align-items: center; gap: 9px; background: none; border: 0; color: var(--leg); font: 600 14px var(--body); cursor: pointer; padding: 4px 8px; border-radius: 999px; min-height: 44px; }
 .btn .cap { width: 2.4em; height: 2.4em; flex: none; border-radius: 50%; display: grid; place-items: center; font: 800 1em var(--body); color: var(--room); background: var(--c); box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 14px color-mix(in srgb, var(--c) 70%, transparent); }
