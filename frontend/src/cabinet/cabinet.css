@@ -184,7 +184,7 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
   font: 600 11px var(--body); color: var(--ink); white-space: nowrap;
   transition: height .32s cubic-bezier(.34,1.56,.64,1), background-color .2s, box-shadow .25s, opacity .2s;
 }
-.spine span { padding-top: 10px; }
+.spine span { padding-top: 10px; max-height: 100%; overflow: hidden; text-overflow: ellipsis; }
 .spine.on { height: 76px; background: linear-gradient(var(--s) 0 16%, var(--s2) 16%); color: var(--label-ink); box-shadow: 0 0 14px var(--s2); }
 .spine.friend { border-style: dashed; opacity: .72; }
 .spine.friend.on { opacity: 1; }

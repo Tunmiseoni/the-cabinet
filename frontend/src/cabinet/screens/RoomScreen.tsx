@@ -175,6 +175,11 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
           key={index}
           widget={widget}
           me={me.name}
+          nameOf={(id) =>
+            id === me.id || id === me.name
+              ? "You"
+              : (room.members.find((member) => member.id === id)?.name ?? id)
+          }
           ping={(name) => {
             const member = room.members.find((item) => item.name === name);
             return member && member.id !== me.id
@@ -227,10 +232,12 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
 function WidgetView({
   widget,
   me,
+  nameOf,
   ping,
 }: {
   widget: Widget;
   me: string;
+  nameOf: (id: string) => string;
   ping: (name: string) => number | null | undefined;
 }): ReactNode {
   switch (widget.kind) {
@@ -296,7 +303,7 @@ function WidgetView({
     case "prompt":
       return (
         <div className="coin blink">
-          {widget.target ? `${widget.target} · ` : ""}
+          {widget.target ? `${nameOf(widget.target)} · ` : ""}
           {widget.text}
         </div>
       );

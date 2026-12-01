@@ -459,11 +459,11 @@ pub fn cartridge_host(
         .iter()
         .any(|address| address.ip().to_string() == local.address)
     {
-        return Err(match problem {
-            Some(err) => err,
-            None => format!("this Cabinet is not listening on {}", local.address).into(),
+        match problem {
+            Some(err) => log::warn!("cannot host on {}: {err}", local.address),
+            None => log::warn!("cannot host: not listening on {}", local.address),
         }
-        .into());
+        return Err("This computer isn't on the tailnet right now, so friends couldn't reach your room. Check that Tailscale is running and signed in, then try again.".into());
     }
     let session = Session::host(
         prepared,
