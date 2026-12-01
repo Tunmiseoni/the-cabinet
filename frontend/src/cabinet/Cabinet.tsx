@@ -213,6 +213,11 @@ export function Cabinet({
       }
     },
     toggleSound,
+    settings: () => {
+      if (view === "settings") return;
+      sfx.select();
+      go("settings");
+    },
     gamepad: () =>
       showToast("Gamepad connected. A, B, X, Y and the d-pad work."),
   });

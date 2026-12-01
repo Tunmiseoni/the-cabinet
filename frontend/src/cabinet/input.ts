@@ -9,6 +9,7 @@ export interface InputHandlers {
   screen: (step: -1 | 1) => void;
   screenAt: (index: number) => void;
   toggleSound: () => void;
+  settings: () => void;
   gamepad: () => void;
 }
 
@@ -28,6 +29,11 @@ export function useCabinetInput(handlers: InputHandlers): void {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === ",") {
+        event.preventDefault();
+        ref.current.settings();
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (typing(event.target)) {
         if (event.key === "Escape") (event.target as HTMLElement).blur();
@@ -118,6 +124,7 @@ export function useCabinetInput(handlers: InputHandlers): void {
           Y: button(3),
           LB: button(4),
           RB: button(5),
+          START: button(9),
           L: button(14) || pad.axes[0] < -AXIS,
           R: button(15) || pad.axes[0] > AXIS,
           U: button(12) || pad.axes[1] < -AXIS,
@@ -145,6 +152,7 @@ export function useCabinetInput(handlers: InputHandlers): void {
         if (edge("D")) on.moveVertical(1);
         if (edge("LB")) on.screen(-1);
         if (edge("RB")) on.screen(1);
+        if (edge("START")) on.settings();
         previous.set(pad.index, now);
       }
       if (any) frame = requestAnimationFrame(poll);
