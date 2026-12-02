@@ -46,7 +46,10 @@ Settings → App → Developer mode to host on this computer only or join by add
 ## 3. Releases
 
 - Bump the version in `package.json`, `frontend/package.json`, `src-tauri/Cargo.toml` and
-  `src-tauri/tauri.conf.json`, then tag `v<version>` on `main`. `.github/workflows/release.yml`
+  `src-tauri/tauri.conf.json`, and add a `## <version>` section to [`CHANGELOG.md`](CHANGELOG.md)
+  in the same change, written for players (CI fails until it exists;
+  `scripts/release-notes.sh` prints it). Then tag `v<version>` on `main`. The section becomes the
+  "What's new" part of the release page. `.github/workflows/release.yml`
   builds each OS with `tauri-action` and creates a **draft** GitHub Release; publishing it is a
   manual step.
 - Each release carries the updater payloads (`.app.tar.gz`, AppImage, NSIS `-setup.exe`) and

@@ -75,6 +75,21 @@ jobs:
           npm ci
           npm ci --prefix frontend
 
+      - name: Read the release notes
+        id: notes
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          NOTES="$(bash scripts/release-notes.sh "$TAG")"
+          DELIM="notes_${RANDOM}${RANDOM}"
+          {
+            echo "body<<$DELIM"
+            echo "$NOTES"
+            echo "$DELIM"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -85,6 +100,12 @@ jobs:
           releaseName: "The Cabinet ${{ github.event.inputs.tag || github.ref_name }}"
           releaseBody: |
             The Cabinet ${{ github.event.inputs.tag || github.ref_name }}
+
+            ## What's new
+
+            ${{ steps.notes.outputs.body }}
+
+            ## Install
 
             Download the installer for your OS:
             - **macOS (Apple Silicon)**: `.dmg`
