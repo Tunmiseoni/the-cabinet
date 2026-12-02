@@ -13,7 +13,6 @@
   --neon: #f2f2f2; --neon-dim: #7a7a85; --blue: #9ad0ff; --hi: #ffd84d; --steel: #8f9bb0;
   --trusted: #7dffa8; --unknown: #ffb347; --haz-dark: #241a12; --haz-yellow: #ffd34d;
   --label: #fff7ea; --label-2: #efe2cd; --label-ink: #241a12; --label-soft: #5b4a3a;
-  --fn-ink: #0b0b0d;
   --marquee: "Monoton", "Arial Black", sans-serif;
   --display: "Russo One", "Arial Black", sans-serif;
   --body: "Figtree Variable", "Figtree", "Helvetica Neue", Arial, sans-serif;
@@ -219,22 +218,32 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .chip.me.ready { background: var(--trusted); color: var(--room); border-color: var(--trusted); font-weight: 800; }
 .coin { align-self: center; font-family: var(--pixel); font-size: clamp(20px, 4cqw, 30px); line-height: 1.1; color: var(--hi); text-align: center; text-shadow: 0 0 .4em rgba(255,216,77,.5); }
 
-/* built-in room style: versus, in the house colours with the cartridge's tint as the accent */
-.fn-bg { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: none; }
-.fn-bg i { position: absolute; inset: 0; }
-.fn-bg .p1 { background: radial-gradient(70% 90% at 18% 40%, color-mix(in srgb, var(--neon) 16%, transparent), transparent 70%), linear-gradient(160deg, #2a2c32, var(--cab-1) 55%, var(--room)); clip-path: polygon(0 0, 57% 0, 43% 100%, 0 100%); }
-.fn-bg .p2 { background: radial-gradient(70% 90% at 82% 40%, color-mix(in srgb, var(--blue) 24%, transparent), transparent 70%), linear-gradient(200deg, #1b2836, #0e141c 55%, var(--room)); clip-path: polygon(59% 0, 100% 0, 100% 100%, 45% 100%); }
-.fn-bg .slash { background: var(--tint, var(--hi)); clip-path: polygon(57.4% 0, 58.6% 0, 44.6% 100%, 43.4% 100%); filter: drop-shadow(0 0 10px var(--tint, var(--hi))); }
+/* built-in room style: versus, an attract-mode screen in the house colours with the cartridge's tint as the accent */
+.fn-bg { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: none; background: radial-gradient(90% 80% at 50% 45%, #121820, #070a0d 75%, #020304); box-shadow: inset 0 0 60px rgba(0,0,0,.9); }
+.fn-bg .scan { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0px, rgba(0,0,0,.28) 1px, transparent 1px, transparent 3px); }
 .screen.fn .fn-bg { display: block; }
-.screen.fn .roombar, .screen.fn .roombar b, .screen.fn .seat small, .screen.fn .ft, .screen.fn .queue { color: #fff; }
-.screen.fn .seat small .ms { color: #fff; }
-.screen.fn .seat.p2 b { color: #dff0ff; text-shadow: .05em .05em 0 var(--fn-ink), 0 0 .4em var(--blue); }
-.screen.fn .seat b { font-family: var(--fight); font-style: italic; font-weight: 400; text-transform: uppercase; color: #fff; letter-spacing: .01em; text-shadow: .05em .05em 0 var(--fn-ink), 0 0 .4em var(--neon); font-size: clamp(26px, 7.6cqw, 64px); line-height: .95; transform: skewX(-6deg); }
-.screen.fn .vs { font-family: var(--fight); font-style: italic; color: var(--tint, var(--hi)); text-shadow: .05em .05em 0 var(--fn-ink), 0 0 .35em var(--tint, var(--hi)); font-size: clamp(40px, 10cqw, 84px); }
-.screen.fn .digits { text-shadow: .05em .05em 0 var(--fn-ink); }
-.screen.fn .chip { background: rgba(0,0,0,.5); border-color: rgba(255,255,255,.4); }
-.screen.fn .chip.me.ready { background: var(--trusted); color: var(--room); }
-.screen.fn .coin { background: var(--fn-ink); padding: 2px 14px; text-shadow: none; }
+.versus { align-items: center; gap: 14px; padding: clamp(16px, 2.4cqw, 24px) clamp(16px, 4cqw, 40px) clamp(12px, 1.8cqw, 18px); font-family: var(--pixel); }
+.vs-target { font-size: clamp(20px, 2.6cqw, 26px); color: var(--soft); margin-bottom: 12px; }
+.vs-seats { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: clamp(12px, 2.4cqw, 24px); }
+.vs-side { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
+.vs-side.p2 { align-items: flex-end; text-align: right; }
+.vs-side b { font-family: var(--marquee); font-weight: 400; font-size: clamp(22px, 4cqw, 40px); line-height: 1.1; overflow-wrap: anywhere; color: #fff; text-shadow: 0 0 4px #fff, 0 0 14px rgba(242,242,242,.8), 0 0 32px rgba(242,242,242,.4); }
+.vs-side.p2 b { color: #e6f4ff; text-shadow: 0 0 4px var(--blue), 0 0 14px rgba(154,208,255,.9), 0 0 32px rgba(154,208,255,.45); }
+.vs-side span { font-size: clamp(18px, 2.4cqw, 24px); color: var(--leg); }
+.vs-mark { font-size: clamp(30px, 4.4cqw, 44px); color: var(--tint, var(--hi)); text-shadow: 0 0 12px var(--tint, var(--hi)); }
+.vs-score { display: flex; align-items: center; gap: clamp(20px, 4cqw, 40px); font-size: clamp(72px, 14cqw, 140px); line-height: .8; color: #fff; text-shadow: 0 0 18px rgba(255,255,255,.35); font-variant-numeric: tabular-nums; }
+.vs-score .p2 { color: #e6f4ff; }
+.vs-score i { width: clamp(24px, 4.4cqw, 44px); height: clamp(5px, .8cqw, 8px); background: var(--tint, var(--hi)); box-shadow: 0 0 12px var(--tint, var(--hi)); }
+.vs-coin { margin: clamp(20px, 5cqw, 50px) 0 0; font-size: clamp(22px, 2.8cqw, 28px); color: var(--hi); text-align: center; text-shadow: 0 0 10px rgba(255,216,77,.6); }
+.versus .say { font-family: var(--body); }
+.vs-foot { margin-top: auto; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px) minmax(0, 1fr); align-items: end; gap: 20px; font-family: var(--body); font-size: 13px; color: var(--soft); }
+.vs-next { display: flex; flex-direction: column; gap: 6px; }
+.vs-next > span { text-align: center; }
+.vs-next ol { margin: 0; padding: 8px 0 0; list-style: none; border-top: 1px solid var(--trim); display: flex; flex-direction: column; gap: 2px; }
+.vs-next li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; font-size: 15px; color: var(--ink); }
+.vs-next .n { font-family: var(--pixel); font-size: 22px; color: var(--tint, var(--hi)); }
+.vs-next .ms { font-family: var(--body); font-size: 13px; color: var(--soft); }
+.vs-style { display: flex; justify-content: flex-end; }
 
 /* ---------- add view ---------- */
 .v-add { display: flex; flex-direction: column; gap: clamp(14px, 3cqw, 22px); }
