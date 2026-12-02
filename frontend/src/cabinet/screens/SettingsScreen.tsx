@@ -41,11 +41,9 @@ const SECTION_LABELS: Record<Section, string> = {
 export function SettingsScreen({
   kit,
   updater,
-  onLegacy,
 }: {
   kit: Kit;
   updater: Updater;
-  onLegacy: () => void;
 }) {
   const sections: Section[] = [
     "cartridges",
@@ -107,7 +105,7 @@ export function SettingsScreen({
         {sections[at] === "helper" && <Helper kit={kit} />}
         {sections[at] === "app" && <App kit={kit} updater={updater} />}
         {sections[at] === "developer" && (
-          <Developer kit={kit} onLegacy={onLegacy} />
+          <Developer kit={kit} />
         )}
       </div>
     </section>
@@ -740,7 +738,7 @@ function App({ kit, updater }: { kit: Kit; updater: Updater }) {
         />
         <Toggle
           label="Developer mode"
-          hint="Hosting on this computer only, joining by address, and the 1.x tools. Turns itself off when the app restarts."
+          hint="Hosting on this computer only and joining by address. Turns itself off when the app restarts."
           checked={config.developerMode}
           disabled={kit.busy}
           onChange={(checked) =>
@@ -755,7 +753,7 @@ function App({ kit, updater }: { kit: Kit; updater: Updater }) {
   );
 }
 
-function Developer({ kit, onLegacy }: { kit: Kit; onLegacy: () => void }) {
+function Developer({ kit }: { kit: Kit }) {
   const port = kit.data.config.data?.beaconPort ?? 0;
   const [address, setAddress] = useState("127.0.0.1");
   const [loopback, setLoopback] = useState(true);
@@ -802,15 +800,6 @@ function Developer({ kit, onLegacy }: { kit: Kit; onLegacy: () => void }) {
           />
           Join without the tailnet (this computer only)
         </label>
-      </div>
-      <h3>1.x tools</h3>
-      <div className="line">
-        <span className="quiet">
-          The old RetroArch launcher and dev pair, until 2.0 replaces them.
-        </span>
-        <button type="button" className="pill" onClick={onLegacy}>
-          Open 1.x tools
-        </button>
       </div>
     </div>
   );

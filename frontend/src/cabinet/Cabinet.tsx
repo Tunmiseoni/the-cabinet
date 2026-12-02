@@ -102,13 +102,7 @@ interface Toast {
   serial: number;
 }
 
-export function Cabinet({
-  updater,
-  onLegacy,
-}: {
-  updater: Updater;
-  onLegacy: () => void;
-}) {
+export function Cabinet({ updater }: { updater: Updater }) {
   const data = useCabinetData();
   const [view, setView] = useState<View>("shelf");
   const [back, setBack] = useState<View>("shelf");
@@ -389,7 +383,7 @@ export function Cabinet({
               {view === "room" && <RoomScreen kit={kit} />}
               {view === "add" && <AddScreen kit={kit} />}
             {view === "settings" && (
-              <SettingsScreen kit={kit} updater={updater} onLegacy={onLegacy} />
+              <SettingsScreen kit={kit} updater={updater} />
             )}
             </ControlsProvider>
             {busy && <Busy progress={progress} />}

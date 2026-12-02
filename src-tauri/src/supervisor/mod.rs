@@ -28,12 +28,6 @@ pub struct Capture {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stdin {
-    Inherit,
-    Piped,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Exit {
     pub code: Option<i32>,
 }
@@ -177,14 +171,6 @@ fn wait_for_streams(streams: Vec<JoinHandle<()>>) {
 }
 
 pub fn spawn(spec: &LaunchSpec, capture: Option<Capture>) -> crate::error::Result<Supervised> {
-    spawn_with(spec, capture, Stdin::Inherit)
-}
-
-pub fn spawn_with(
-    spec: &LaunchSpec,
-    capture: Option<Capture>,
-    stdin: Stdin,
-) -> crate::error::Result<Supervised> {
     let mut command = crate::process::command(&spec.program);
     command
         .args(&spec.args)
@@ -193,9 +179,7 @@ pub fn spawn_with(
     if capture.is_some() {
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
     }
-    if stdin == Stdin::Piped {
-        command.stdin(Stdio::piped());
-    }
+    command.stdin(Stdio::piped());
     platform::configure(&mut command);
 
     let mut child = command

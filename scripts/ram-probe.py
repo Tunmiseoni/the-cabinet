@@ -2,7 +2,7 @@
 """Record the sfiii3nr1 P1/P2 structs + board region for the CPU-vs-player hunt.
 
 The goal is a byte that says "P2 is the CPU, not the remote peer" during a live
-round (docs/10-lobby-spike.md L15). Record continuously while a labelled 2P match
+round (docs/history/10-lobby-spike.md L15). Record continuously while a labelled 2P match
 and a labelled CPU match are played, then diff the windows with ram-window.py.
 
 Usage: ram-probe.py <out.csv> [interval_seconds] [port]

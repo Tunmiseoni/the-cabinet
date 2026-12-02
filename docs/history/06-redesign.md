@@ -273,6 +273,6 @@ surfaces as the "unsupported" message after a Retry.
 
 - `04-design.md` §2/§3 — RetroArch vs. FightCade decision, gated proposals.
 - `04-design.md` §4 — architecture the Match surface reflects.
-- [`launcher/mod.rs`](../src-tauri/src/launcher/mod.rs) — the abstraction `windowing/` mirrors.
-- [`session.rs`](../src-tauri/src/session.rs) — process lifecycle Cabinet mode hooks into.
+- [`launcher/mod.rs`](../../src-tauri/src/launcher/mod.rs) — the abstraction `windowing/` mirrors.
+- [`session.rs`](../../src-tauri/src/session.rs) — process lifecycle Cabinet mode hooks into.
 - `scripts/fcade-lan-macos.sh` — reference launch (Wine + `quark:direct`).

@@ -1,4 +1,3 @@
-use crate::session;
 use crate::windowing::{self, PlacementMode, Rect, WindowInfo};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -16,14 +15,10 @@ pub struct CabinetStatus {
 }
 
 pub(crate) fn session_pids(app: &AppHandle) -> Vec<i32> {
-    let cartridge = crate::commands::cartridge::current_session(app)
+    crate::commands::cartridge::current_session(app)
         .map(|session| session.view().pids)
-        .unwrap_or_default();
-    session::status(app)
-        .instances
-        .iter()
-        .filter_map(|instance| instance.pid)
-        .chain(cartridge)
+        .unwrap_or_default()
+        .into_iter()
         .map(|pid| pid as i32)
         .collect()
 }

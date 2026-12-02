@@ -1,5 +1,8 @@
 # Design: The Cabinet — Tailnet FightCade launcher (spectating)
 
+> **Superseded at 2.0 (2026-12-02).** The Cabinet now runs every game as a cartridge; see
+> [`../cartridge-format.md`](../cartridge-format.md) and [`../README.md`](../README.md). Kept as history.
+
 > **Scope superseded (2026-09-25).** The FightCade launcher path described here was removed and the
 > app is being re-scoped into a general multi-game session coordinator. See
 > [`design-general-emulation.md`](design-general-emulation.md) for the agreed design and
@@ -303,7 +306,7 @@ The repository was made public on 2026-09-19 after a full-history scrub. The rea
 - Account handles: `me@`, `friend@`
 - ROM short names: kept (`sfiii3nr1` is a public MAME identifier)
 
-Going forward, use only the sanctioned placeholders listed in [`AGENTS.md`](../AGENTS.md) (`100.64.0.1`–`100.64.0.3`, `192.0.2.1`/`.100`/`.101`, `198.51.100.2`–`.4`, `203.0.113.x`, `example-tailnet.ts.net`, the `*-host` aliases, `player-one`), and keep `*.local` and `.env*` in `.gitignore`.
+Going forward, use only the sanctioned placeholders listed in [`AGENTS.md`](../../AGENTS.md) (`100.64.0.1`–`100.64.0.3`, `192.0.2.1`/`.100`/`.101`, `198.51.100.2`–`.4`, `203.0.113.x`, `example-tailnet.ts.net`, the `*-host` aliases, `player-one`), and keep `*.local` and `.env*` in `.gitignore`.
 
 ## 9. Reference links
 

@@ -1,5 +1,8 @@
 # Design: The Cabinet — general multi-game session coordinator
 
+> **Superseded at 2.0 (2026-12-02).** The Cabinet now runs every game as a cartridge; see
+> [`../cartridge-format.md`](../cartridge-format.md) and [`../README.md`](../README.md). Kept as history.
+
 Status: **design agreed in a `/grill-me` session on 2026-09-25; not implemented.**
 This document re-scopes The Cabinet from a **Tailnet FBNeo / FightCade netplay launcher** into a
 **modular session coordinator for arbitrary games** played by a small friend group across macOS,

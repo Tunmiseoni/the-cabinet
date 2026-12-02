@@ -7,7 +7,7 @@ use super::privileged::{self, Helper};
 use super::registry::{self, CartridgeRef};
 use super::store::{Installed, Staged, Store};
 use super::trust::{Approval, Decision};
-use crate::supervisor::{self, Capture, Stdin};
+use crate::supervisor::{self, Capture};
 use cabinet_cartridge::manifest::{Manifest, StepKind};
 use cabinet_cartridge::{Platform, Version};
 use serde_json::{Map, Value};
@@ -47,7 +47,7 @@ pub fn run_step(
         stdout: None,
     };
     log::info!("running {label}: {}", spec.program.display());
-    let child = supervisor::spawn_with(&spec, Some(capture), Stdin::Piped)?;
+    let child = supervisor::spawn(&spec, Some(capture))?;
     child.close_stdin();
     match child.wait_blocking(timeout) {
         Some(exit) if exit.code == Some(0) => Ok(()),

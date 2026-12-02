@@ -302,6 +302,8 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .empty { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; max-width: 52ch; }
 .empty p { margin: 0; color: var(--soft); text-shadow: 0 1px 3px #000; }
 .side .quiet { color: var(--soft); font-size: 13px; text-shadow: 0 1px 3px #000; }
+.side .legacy { margin-bottom: 18px; align-items: flex-start; }
+.side .legacy code { color: var(--ink); overflow-wrap: anywhere; }
 .fr .room { font-size: 11px; font-weight: 800; color: var(--hi); border: 1px solid rgba(255,216,77,.5); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
 .ms.none { color: var(--neon-dim); }
 

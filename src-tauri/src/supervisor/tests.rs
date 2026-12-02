@@ -12,7 +12,7 @@ fn spec(program: &str, args: &[&str]) -> LaunchSpec {
 }
 
 fn capture_lines(dir: &std::path::Path) -> (Capture, mpsc::Receiver<String>) {
-    let sink = logging::open_emulator_log(dir, "test").unwrap();
+    let sink = logging::open_log(&dir.join("cartridge-test.log")).unwrap();
     let (sender, receiver) = mpsc::channel();
     let sender = Mutex::new(sender);
     let observer: LineObserver = Arc::new(move |line: &str| {
@@ -96,7 +96,7 @@ fn captures_output_lines_into_the_sink_and_observer() {
         .collect();
     seen.sort();
     assert_eq!(seen, expected);
-    let log = std::fs::read_to_string(logging::emulator_log_path(&dir, "test")).unwrap();
+    let log = std::fs::read_to_string(dir.join("cartridge-test.log")).unwrap();
     for line in expected {
         assert!(log.contains(line), "got {log}");
     }
@@ -126,9 +126,9 @@ fn piped_stdin_reaches_the_program() {
     let dir = scratch_dir("stdin");
     let (capture, lines) = stdout_lines(&dir);
     #[cfg(unix)]
-    let child = spawn_with(&spec("cat", &[]), Some(capture), Stdin::Piped).unwrap();
+    let child = spawn(&spec("cat", &[]), Some(capture)).unwrap();
     #[cfg(windows)]
-    let child = spawn_with(&spec("findstr", &["^"]), Some(capture), Stdin::Piped).unwrap();
+    let child = spawn(&spec("findstr", &["^"]), Some(capture)).unwrap();
     assert!(child.send_line("hello"));
     assert!(child.send_line("world"));
     child.close_stdin();
@@ -144,16 +144,6 @@ fn piped_stdin_reaches_the_program() {
     let exit = child.exit.wait_timeout(Duration::from_secs(10)).unwrap();
     assert_eq!(exit.code, Some(0));
     let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn an_inherited_stdin_takes_no_lines() {
-    #[cfg(unix)]
-    let child = spawn(&spec("sh", &["-c", "exit 0"]), None).unwrap();
-    #[cfg(windows)]
-    let child = spawn(&spec("cmd", &["/C", "exit 0"]), None).unwrap();
-    assert!(!child.send_line("ignored"));
-    child.exit.wait_timeout(Duration::from_secs(10)).unwrap();
 }
 
 #[test]
@@ -182,14 +172,9 @@ fn the_exit_is_reported_after_the_last_output_line() {
 #[test]
 fn async_stop_kills_a_program_that_ignores_the_farewell() {
     #[cfg(unix)]
-    let child = spawn_with(&spec("sleep", &["30"]), None, Stdin::Piped).unwrap();
+    let child = spawn(&spec("sleep", &["30"]), None).unwrap();
     #[cfg(windows)]
-    let child = spawn_with(
-        &spec("ping", &["-n", "30", "127.0.0.1"]),
-        None,
-        Stdin::Piped,
-    )
-    .unwrap();
+    let child = spawn(&spec("ping", &["-n", "30", "127.0.0.1"]), None).unwrap();
     let started = Instant::now();
     let exit = tauri::async_runtime::block_on(
         child.stop(Duration::from_millis(200), Some("{\"type\":\"stop\"}")),
@@ -276,7 +261,7 @@ mod unix_tree {
 
     #[test]
     fn async_stop_lets_the_program_honour_the_farewell() {
-        let child = spawn_with(
+        let child = spawn(
             &spec(
                 "sh",
                 &[
@@ -285,7 +270,6 @@ mod unix_tree {
                 ],
             ),
             None,
-            Stdin::Piped,
         )
         .unwrap();
         let started = Instant::now();
@@ -298,7 +282,7 @@ mod unix_tree {
     fn async_stop_terminates_before_it_kills() {
         let dir = scratch_dir("term");
         let (capture, lines) = capture_lines(&dir);
-        let child = spawn_with(
+        let child = spawn(
             &spec(
                 "sh",
                 &[
@@ -307,7 +291,6 @@ mod unix_tree {
                 ],
             ),
             Some(capture),
-            Stdin::Piped,
         )
         .unwrap();
         assert_eq!(
@@ -322,10 +305,9 @@ mod unix_tree {
 
     #[test]
     fn async_stop_kills_a_program_that_ignores_sigterm() {
-        let child = spawn_with(
+        let child = spawn(
             &spec("sh", &["-c", "trap '' TERM; while :; do sleep 0.05; done"]),
             None,
-            Stdin::Piped,
         )
         .unwrap();
         std::thread::sleep(Duration::from_millis(100));
