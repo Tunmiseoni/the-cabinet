@@ -68,6 +68,7 @@ pub struct Config {
     pub rtt_warn_ms: u32,
     pub poll_interval_secs: u32,
     pub cabinet_mode: bool,
+    pub minimise_while_playing: bool,
     pub retroarch_path: Option<String>,
     pub retroarch_core: Option<String>,
     pub retroarch_port: u16,
@@ -97,6 +98,7 @@ impl Default for Config {
             rtt_warn_ms: 150,
             poll_interval_secs: 10,
             cabinet_mode: false,
+            minimise_while_playing: false,
             retroarch_path: None,
             retroarch_core: None,
             retroarch_port: crate::constants::RETROARCH_DEFAULT_PORT,
@@ -202,6 +204,7 @@ mod tests {
         )
         .unwrap();
         assert!(config.cabinet_mode);
+        assert!(!config.minimise_while_playing);
         assert!(!config.verbose_logging);
         assert!(!config.developer_mode);
         assert!(config.retroarch_mute_spectators);

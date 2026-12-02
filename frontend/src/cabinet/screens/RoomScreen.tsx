@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { cartridgeAction, cartridgeStart, cartridgeStop } from "../api";
 import { useControls, type Control } from "../controls";
 import { useScene, type Kit } from "../kit";
@@ -81,6 +82,17 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
     room.phase === "running" &&
     Boolean(data.config.data?.cabinetMode);
   const playing = gameHere && !showRoom;
+  const minimised =
+    !ended &&
+    room.phase === "running" &&
+    !gameHere &&
+    Boolean(data.config.data?.minimiseWhilePlaying);
+  useEffect(() => {
+    if (!minimised) return;
+    const win = getCurrentWindow();
+    void win.minimize();
+    return () => void win.unminimize();
+  }, [minimised]);
   const nameOf = (id: string) =>
     id === me.id || id === me.name
       ? "You"

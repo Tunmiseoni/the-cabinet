@@ -50,6 +50,7 @@ interface FormState {
   rttWarnMs: string;
   pollIntervalSecs: string;
   cabinetMode: boolean;
+  minimiseWhilePlaying: boolean;
   retroarchPath: string;
   retroarchCore: string;
   retroarchPort: string;
@@ -75,6 +76,7 @@ function toForm(config: Config | null): FormState {
     rttWarnMs: String(config?.rttWarnMs ?? 150),
     pollIntervalSecs: String(config?.pollIntervalSecs ?? 10),
     cabinetMode: config?.cabinetMode ?? false,
+    minimiseWhilePlaying: config?.minimiseWhilePlaying ?? false,
     retroarchPath: config?.retroarchPath ?? "",
     retroarchCore: config?.retroarchCore ?? "",
     retroarchPort: String(config?.retroarchPort ?? 55435),
@@ -103,6 +105,7 @@ function buildConfig(form: FormState): Config {
     rttWarnMs: Number(form.rttWarnMs) || 150,
     pollIntervalSecs: Math.max(2, Number(form.pollIntervalSecs) || 10),
     cabinetMode: form.cabinetMode,
+    minimiseWhilePlaying: form.minimiseWhilePlaying,
     retroarchPath: emptyToNull(form.retroarchPath),
     retroarchCore: emptyToNull(form.retroarchCore),
     retroarchPort: Number(form.retroarchPort) || 55435,
