@@ -8,6 +8,7 @@ export interface Config {
   rttWarnMs: number;
   pollIntervalSecs: number;
   cabinetMode: boolean;
+  minimiseWhilePlaying: boolean;
   retroarchPath: string | null;
   retroarchCore: string | null;
   retroarchPort: number;

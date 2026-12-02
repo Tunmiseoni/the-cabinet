@@ -621,6 +621,20 @@ function App({ kit, updater }: { kit: Kit; updater: Updater }) {
             )
           }
         />
+        <Toggle
+          label="Minimise The Cabinet while I play"
+          hint="The Cabinet gets out of the way when a match starts and comes back when it ends."
+          checked={config.minimiseWhilePlaying}
+          disabled={kit.busy || config.cabinetMode}
+          onChange={(checked) =>
+            save(
+              { minimiseWhilePlaying: checked },
+              checked
+                ? "The Cabinet now minimises during a match."
+                : "The Cabinet now stays open during a match.",
+            )
+          }
+        />
       </section>
 
       <section className="group" aria-label="Updates">
