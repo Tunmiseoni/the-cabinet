@@ -13,7 +13,7 @@
   --neon: #f2f2f2; --neon-dim: #7a7a85; --blue: #9ad0ff; --hi: #ffd84d; --steel: #8f9bb0;
   --trusted: #7dffa8; --unknown: #ffb347; --haz-dark: #241a12; --haz-yellow: #ffd34d;
   --label: #fff7ea; --label-2: #efe2cd; --label-ink: #241a12; --label-soft: #5b4a3a;
-  --fn-red: #d7263d; --fn-blue: #1b4dd8; --fn-ink: #0b0b0d;
+  --fn-ink: #0b0b0d;
   --marquee: "Monoton", "Arial Black", sans-serif;
   --display: "Russo One", "Arial Black", sans-serif;
   --body: "Figtree Variable", "Figtree", "Helvetica Neue", Arial, sans-serif;
@@ -219,17 +219,18 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 .chip.me.ready { background: var(--trusted); color: var(--room); border-color: var(--trusted); font-weight: 800; }
 .coin { align-self: center; font-family: var(--pixel); font-size: clamp(20px, 4cqw, 30px); line-height: 1.1; color: var(--hi); text-align: center; text-shadow: 0 0 .4em rgba(255,216,77,.5); }
 
-/* the cartridge's own room style: Fight Night */
+/* built-in room style: versus, in the house colours with the cartridge's tint as the accent */
 .fn-bg { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: none; }
 .fn-bg i { position: absolute; inset: 0; }
-.fn-bg .red { background: linear-gradient(160deg, #ff4d5e, var(--fn-red) 60%, #7a0f1d); clip-path: polygon(0 0, 57% 0, 43% 100%, 0 100%); opacity: .9; }
-.fn-bg .blue { background: linear-gradient(200deg, #4f7bff, var(--fn-blue) 60%, #0c2470); clip-path: polygon(59% 0, 100% 0, 100% 100%, 45% 100%); opacity: .9; }
-.fn-bg .slash { background: var(--hi); clip-path: polygon(57% 0, 59% 0, 45% 100%, 43% 100%); opacity: .9; }
+.fn-bg .p1 { background: radial-gradient(70% 90% at 18% 40%, color-mix(in srgb, var(--neon) 16%, transparent), transparent 70%), linear-gradient(160deg, #2a2c32, var(--cab-1) 55%, var(--room)); clip-path: polygon(0 0, 57% 0, 43% 100%, 0 100%); }
+.fn-bg .p2 { background: radial-gradient(70% 90% at 82% 40%, color-mix(in srgb, var(--blue) 24%, transparent), transparent 70%), linear-gradient(200deg, #1b2836, #0e141c 55%, var(--room)); clip-path: polygon(59% 0, 100% 0, 100% 100%, 45% 100%); }
+.fn-bg .slash { background: var(--tint, var(--hi)); clip-path: polygon(57.4% 0, 58.6% 0, 44.6% 100%, 43.4% 100%); filter: drop-shadow(0 0 10px var(--tint, var(--hi))); }
 .screen.fn .fn-bg { display: block; }
 .screen.fn .roombar, .screen.fn .roombar b, .screen.fn .seat small, .screen.fn .ft, .screen.fn .queue { color: #fff; }
 .screen.fn .seat small .ms { color: #fff; }
-.screen.fn .seat b { font-family: var(--fight); font-style: italic; font-weight: 400; text-transform: uppercase; color: #fff; letter-spacing: .01em; text-shadow: .05em .05em 0 var(--fn-ink); font-size: clamp(26px, 7.6cqw, 64px); line-height: .95; transform: skewX(-6deg); }
-.screen.fn .vs { font-family: var(--fight); font-style: italic; color: var(--hi); text-shadow: .05em .05em 0 var(--fn-ink); font-size: clamp(40px, 10cqw, 84px); }
+.screen.fn .seat.p2 b { color: #dff0ff; text-shadow: .05em .05em 0 var(--fn-ink), 0 0 .4em var(--blue); }
+.screen.fn .seat b { font-family: var(--fight); font-style: italic; font-weight: 400; text-transform: uppercase; color: #fff; letter-spacing: .01em; text-shadow: .05em .05em 0 var(--fn-ink), 0 0 .4em var(--neon); font-size: clamp(26px, 7.6cqw, 64px); line-height: .95; transform: skewX(-6deg); }
+.screen.fn .vs { font-family: var(--fight); font-style: italic; color: var(--tint, var(--hi)); text-shadow: .05em .05em 0 var(--fn-ink), 0 0 .35em var(--tint, var(--hi)); font-size: clamp(40px, 10cqw, 84px); }
 .screen.fn .digits { text-shadow: .05em .05em 0 var(--fn-ink); }
 .screen.fn .chip { background: rgba(0,0,0,.5); border-color: rgba(255,255,255,.4); }
 .screen.fn .chip.me.ready { background: var(--trusted); color: var(--room); }
