@@ -77,7 +77,14 @@ function Review({
   inspection: Inspection;
   from: string | null;
 }) {
-  const [values, setValues] = useState<Values>({});
+  const [values, setValues] = useState<Values>(
+    () =>
+      kit.data.list.data?.find(
+        (item) =>
+          item.entry.cartridge.publisher === inspection.publisher &&
+          item.entry.cartridge.id === inspection.id,
+      )?.entry.settings ?? {},
+  );
   const [name, setName] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
   const card = fromView(
