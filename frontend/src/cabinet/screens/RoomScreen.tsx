@@ -232,6 +232,123 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
 
   const problem = session.error ?? room.message;
 
+  if (fight) {
+    const seatLine = (slot: { label: string; occupant?: string }) => {
+      const host = room.members.find((member) => member.id === room.host);
+      const ms = pingOf(slot.occupant);
+      return [
+        slot.label,
+        slot.occupant === me.name ? "you" : null,
+        slot.occupant && slot.occupant === host?.name ? "host" : null,
+        ms !== null ? `${Math.round(ms)} ms` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    };
+    const prompts = session.ui.filter(
+      (widget): widget is Extract<Widget, { kind: "prompt" }> =>
+        widget.kind === "prompt",
+    );
+    const texts = session.ui.filter(
+      (widget): widget is Extract<Widget, { kind: "text" }> =>
+        widget.kind === "text",
+    );
+    const next = queue?.names ?? [];
+    return (
+      <section className="v v-room versus" aria-label="Room">
+        {score?.label && <span className="vs-target">{score.label}</span>}
+        {seats && (
+          <div className="vs-seats">
+            <div className="vs-side p1">
+              <b>{seats.slots[0].occupant ?? "Open"}</b>
+              <span>{seatLine(seats.slots[0])}</span>
+            </div>
+            <span className="vs-mark">vs</span>
+            <div className="vs-side p2">
+              <b>{seats.slots[1].occupant ?? "Open"}</b>
+              <span>{seatLine(seats.slots[1])}</span>
+            </div>
+          </div>
+        )}
+        {score && (
+          <div className="vs-score">
+            <span>{score.left}</span>
+            <i aria-hidden="true" />
+            <span className="p2">{score.right}</span>
+          </div>
+        )}
+        {prompts.map((widget, index) => (
+          <p key={index} className="vs-coin blink">
+            {widget.target ? `${nameOf(widget.target)} · ` : ""}
+            {widget.text}
+          </p>
+        ))}
+        {texts.map((widget, index) => (
+          <p key={index} className="say">
+            {widget.value}
+          </p>
+        ))}
+        {session.ui.length === 0 && !ended && (
+          <p className="say">
+            {room.phase === "gathering"
+              ? session.role === "host"
+                ? "Waiting for friends. Press Start when everyone is in."
+                : `Waiting for ${hostName} to start.`
+              : "Starting…"}
+          </p>
+        )}
+        {ended && <p className="say">The room has closed.</p>}
+        {problem && <p className="say err">{problem}</p>}
+        {buttons.length > 1 && !ended && (
+          <div className="actions">
+            {buttons.slice(1).map((button) => (
+              <button
+                key={button.id}
+                type="button"
+                className="pill"
+                onClick={() => void cartridgeAction(button.id)}
+              >
+                {button.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="vs-foot">
+          <span>
+            {session.role === "host" ? "Your room" : `Room on ${hostName}`} ·{" "}
+            {room.members.length} in · {ended ? "closed" : PHASE[room.phase]}
+          </span>
+          <div className="vs-next">
+            {next.length > 0 && (
+              <>
+                <span>Next up</span>
+                <ol>
+                  {next.map((name, index) => {
+                    const ms = pingOf(name);
+                    return (
+                      <li key={`${name}-${index}`}>
+                        <span className="n">{index + 1}</span>
+                        <span>{name === me.name ? "You" : name}</span>
+                        <span className="ms">
+                          {ms !== null ? `${Math.round(ms)} ms` : ""}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            )}
+          </div>
+          <span className="vs-style">
+            <button type="button" className="stylebtn" onClick={toggleStyle}>
+              Plain cabinet style
+            </button>
+          </span>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="v v-room" aria-label="Room">
       <div className="roombar">

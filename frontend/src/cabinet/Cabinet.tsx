@@ -373,9 +373,7 @@ export function Cabinet({ updater }: { updater: Updater }) {
             <Ghosts card={scene.ghost} dir={scene.dir} />
             <div className="scrim" aria-hidden="true" />
             <div className="fn-bg" aria-hidden="true">
-              <i className="red" />
-              <i className="blue" />
-              <i className="slash" />
+              <i className="scan" />
             </div>
             <ControlsProvider publish={setControls}>
               {view === "shelf" && <ShelfScreen kit={kit} />}
