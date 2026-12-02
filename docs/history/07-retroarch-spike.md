@@ -222,7 +222,7 @@ deferred. So: take RetroArch as the **primary spectator path**, skip the `ggpone
 
 **Distribution (resolved 2026-09-21): published GitHub Release assets + in-app download.** The
 three frozen cores are uploaded to a dedicated **published** release `retroarch-cores-v1` on the
-public repo (never the repo tree) by [`scripts/publish-cores.sh`](../scripts/publish-cores.sh),
+public repo (never the repo tree) by [`scripts/publish-cores.sh`](../../scripts/publish-cores.sh),
 together with `parity-manifest.txt` and `CORE-NOTICE.txt` (licensing + source offer). The app's
 Settings → RetroArch section has a **Download frozen core** button: it fetches the asset for the
 host platform (`macos-arm64`, `linux-x86_64`, `windows-x86_64`), verifies the sha256 above, and
@@ -294,7 +294,7 @@ only).
 
 - [`04-design.md`](04-design.md) §2/§6 — RetroArch rationale and the Phase 0 gate.
 - [`06-redesign.md`](06-redesign.md) §2 — the FightCade dependency and the RetroArch migration.
-- [`scripts/retroarch-spike.sh`](../scripts/retroarch-spike.sh) — the harness.
+- [`scripts/retroarch-spike.sh`](../../scripts/retroarch-spike.sh) — the harness.
 - RetroArch netplay (user): <https://www.retroarch.com/netplay.php>
 - RetroArch netplay protocol: <https://docs.libretro.com/development/retroarch/netplay/>
 - Multi-controller / Request Device: <https://docs.libretro.com/guides/netplay-multiple-controllers/>

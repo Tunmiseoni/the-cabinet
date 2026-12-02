@@ -398,9 +398,9 @@ Path B (RetroArch practice), new 2026-09-22:
 - FBNeo command-line Lua loading: `finalburnneo/FBNeo`, `src/burner/win32/main.cpp:1265`.
 - Memory map, the −0x2000003 mapping, and the L7 offset caveat:
   [`10-lobby-spike.md`](10-lobby-spike.md) §1a/§6; validated addresses in
-  [`lobby/results.rs`](../src-tauri/src/lobby/results.rs).
+  [`lobby/results.rs`](../../src-tauri/src/lobby/results.rs).
 - RetroArch provider / command socket / core staging:
-  [`providers/retroarch/`](../src-tauri/src/providers/retroarch/) (`command.rs`, `core.rs`, `spec.rs`).
-- Launchers that would carry Path A's training args: [`launcher/macos.rs`](../src-tauri/src/launcher/macos.rs),
-  [`launcher/linux/layouts.rs`](../src-tauri/src/launcher/linux/layouts.rs),
-  [`launcher/windows.rs`](../src-tauri/src/launcher/windows.rs).
+  [`providers/retroarch/`](../../src-tauri/src/providers/retroarch/) (`command.rs`, `core.rs`, `spec.rs`).
+- Launchers that would carry Path A's training args: [`launcher/macos.rs`](../../src-tauri/src/launcher/macos.rs),
+  [`launcher/linux/layouts.rs`](../../src-tauri/src/launcher/linux/layouts.rs),
+  [`launcher/windows.rs`](../../src-tauri/src/launcher/windows.rs).

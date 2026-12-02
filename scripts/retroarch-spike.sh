@@ -1,7 +1,7 @@
 #!/bin/bash
 # retroarch-spike — Phase 0 RetroArch netplay/spectator spike harness.
 #
-# See docs/07-retroarch-spike.md. macOS + Linux (bash); Windows friends follow
+# See docs/history/07-retroarch-spike.md. macOS + Linux (bash); Windows friends follow
 # the documented commands instead. Nothing here writes to the real RetroArch
 # config: every role gets its own copy under $RETROARCH_SPIKE_DIR.
 #
@@ -27,7 +27,7 @@
 # Every role gets RetroArch's network command interface on its own loopback port
 # (host 55355, client 55356, spectator 55357, spectator2 55358) so the lobby
 # spike can drive NETPLAY_GAME_WATCH / READ_CORE_MEMORY locally
-# (docs/10-lobby-spike.md).
+# (docs/history/10-lobby-spike.md).
 #
 # Overrides: RETROARCH_SPIKE_DIR, RETROARCH_BIN, RETROARCH_CORE, RETROARCH_ROM.
 set -euo pipefail
@@ -61,7 +61,7 @@ case "$(uname -s)" in
     ;;
 esac
 
-# Prefer the app-managed frozen core (docs/07-retroarch-spike.md §2); the
+# Prefer the app-managed frozen core (docs/history/07-retroarch-spike.md §2); the
 # RetroArch cores dir may still hold the pre-rebuild buildbot file.
 MANAGED_CORE="$HOME/Library/Application Support/com.the-cabinet.app/cores/macos-arm64/$CORE_NAME"
 if [ "$(uname -s)" = "Darwin" ] && [ -f "$MANAGED_CORE" ]; then
@@ -111,14 +111,14 @@ cmd_port_for() {
 write_role() {
   local role="$1" extra="${2:-}"
   # macOS: pin MoltenVK. RetroArch's Metal driver is broken on Apple Silicon +
-  # macOS 26 (~8 fps; docs/07 §14 F22); a menu-selected driver wouldn't persist
+  # macOS 26 (~8 fps; docs/history/07 §14 F22); a menu-selected driver wouldn't persist
   # anyway (config_save_on_exit=false), so the inherited config can lie.
   local video_driver=""
   [ "$(uname -s)" = "Darwin" ] && video_driver='video_driver = "vulkan"'
   mkdir -p "$WORK/$role/saves" "$WORK/$role/states"
   # Bind both keyboard prefixes. Netplay samples a participant's local input from the *first*
   # local device (`input_player1_*`) regardless of the player slot it is assigned
-  # (docs/10-lobby-spike.md L8), so a spectator later promoted into a vacated slot needs the
+  # (docs/history/10-lobby-spike.md L8), so a spectator later promoted into a vacated slot needs the
   # player-1 binds too; the player-2 copy is the pre-existing per-slot bind.
   cat > "$WORK/$role/overrides.cfg" <<EOF
 config_save_on_exit = "false"
