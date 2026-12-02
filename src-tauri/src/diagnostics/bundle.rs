@@ -1,7 +1,5 @@
 use super::redact::redact;
 use crate::logging;
-use crate::providers;
-use crate::session;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
@@ -42,33 +40,6 @@ pub(crate) fn diagnostics_text(app: &AppHandle) -> String {
         serde_json::to_string_pretty(&cfg).unwrap_or_else(|_| "<unavailable>".to_string())
     );
 
-    let _ = writeln!(out, "\n--- provider ---");
-    match providers::resolve_provider(app, &cfg, false) {
-        Ok(provider) => {
-            match provider.detect() {
-                Ok(install) => {
-                    let _ = writeln!(
-                        out,
-                        "install: {} installed={} detail={}",
-                        install.label, install.installed, install.detail
-                    );
-                }
-                Err(err) => {
-                    let _ = writeln!(out, "install error: {err}");
-                }
-            }
-            let caps = provider.capabilities();
-            let _ = writeln!(
-                out,
-                "capabilities: spectate={} devPair={}",
-                caps.spectate, caps.dev_pair
-            );
-        }
-        Err(err) => {
-            let _ = writeln!(out, "provider error: {err}");
-        }
-    }
-
     let _ = writeln!(out, "\n--- tailnet ---");
     match crate::net::provider(&cfg) {
         Ok(network) => match network.status() {
@@ -86,12 +57,14 @@ pub(crate) fn diagnostics_text(app: &AppHandle) -> String {
         }
     }
 
-    let _ = writeln!(out, "\n--- last match ---");
+    let _ = writeln!(out, "\n--- cartridge session ---");
     let _ = writeln!(
         out,
         "{}",
-        serde_json::to_string_pretty(&session::status(app))
-            .unwrap_or_else(|_| "<unavailable>".to_string())
+        crate::commands::cartridge::current_session(app)
+            .map(|session| serde_json::to_string_pretty(&session.view())
+                .unwrap_or_else(|_| "<unavailable>".to_string()))
+            .unwrap_or_else(|| "none".to_string())
     );
 
     let _ = writeln!(out, "\n--- sessions ---");
@@ -129,18 +102,18 @@ pub(crate) fn diagnostics_text(app: &AppHandle) -> String {
 
     if let Ok(sessions) = logging::sessions_dir(app) {
         if let Some(latest) = latest_session_dir(&sessions) {
-            let logs = emulator_logs(&latest);
+            let logs = session_logs(&latest);
             if !logs.is_empty() {
                 let _ = writeln!(
                     out,
-                    "\n--- latest session emulator logs ({}) ---",
+                    "\n--- latest session cartridge logs ({}) ---",
                     latest.display()
                 );
                 for log in logs {
                     let name = log
                         .file_name()
                         .and_then(|name| name.to_str())
-                        .unwrap_or("emulator");
+                        .unwrap_or("cartridge");
                     let _ = writeln!(
                         out,
                         "\n### {name} (last {} lines)",
@@ -178,7 +151,7 @@ fn latest_session_dir(sessions: &Path) -> Option<PathBuf> {
     dirs.pop()
 }
 
-fn emulator_logs(dir: &Path) -> Vec<PathBuf> {
+fn session_logs(dir: &Path) -> Vec<PathBuf> {
     let mut logs: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -187,7 +160,7 @@ fn emulator_logs(dir: &Path) -> Vec<PathBuf> {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .map(|name| name.starts_with("emulator-"))
+                .map(|name| name.starts_with("cartridge-"))
                 .unwrap_or(false)
         })
         .collect();
@@ -241,18 +214,18 @@ mod tests {
     }
 
     #[test]
-    fn emulator_logs_filters_and_sorts() {
+    fn session_logs_filters_and_sorts() {
         let root = std::env::temp_dir().join(format!("cabinet-logs-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         std::fs::create_dir_all(&root).unwrap();
-        for name in ["emulator-p2.log", "emulator-p1.log", "notes.txt"] {
+        for name in ["cartridge-b.log", "cartridge-a.log", "notes.txt"] {
             std::fs::write(root.join(name), b"x").unwrap();
         }
 
-        let logs = emulator_logs(&root);
+        let logs = session_logs(&root);
         assert_eq!(logs.len(), 2);
-        assert!(logs[0].ends_with("emulator-p1.log"));
-        assert!(logs[1].ends_with("emulator-p2.log"));
+        assert!(logs[0].ends_with("cartridge-a.log"));
+        assert!(logs[1].ends_with("cartridge-b.log"));
 
         std::fs::remove_dir_all(&root).ok();
     }

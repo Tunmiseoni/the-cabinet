@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export function useTauriEvent<T>(
@@ -33,23 +33,4 @@ export function usePolling(callback: () => void, intervalMs?: number): void {
     const timer = setInterval(() => callbackRef.current(), intervalMs);
     return () => clearInterval(timer);
   }, [intervalMs]);
-}
-
-export function useAsyncTask(onError: (message: string | null) => void) {
-  const [busy, setBusy] = useState(false);
-  const run = useCallback(
-    async (task: () => Promise<void>) => {
-      setBusy(true);
-      try {
-        await task();
-        onError(null);
-      } catch (err) {
-        onError(String(err));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onError],
-  );
-  return { busy, run };
 }

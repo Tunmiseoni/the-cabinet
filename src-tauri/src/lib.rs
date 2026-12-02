@@ -11,13 +11,8 @@ pub mod error;
 pub mod kit;
 mod logging;
 mod net;
-mod netplay;
-mod probe;
 mod process;
 mod progress;
-mod providers;
-mod roms;
-mod session;
 mod supervisor;
 mod sync;
 mod tailscale;
@@ -100,7 +95,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(session::Session::default())
         .manage(windowing::Host::new())
         .manage(commands::cartridge::Cartridges::default())
         .manage(commands::shelf::Shelf::default())
@@ -114,20 +108,26 @@ pub fn run() {
             migrate_legacy_config_dir(&dir);
 
             let config_path = config::config_path(dir.clone());
-            let mut cfg = config::Config::load(&config_path);
-            if cfg.reset_developer_mode() {
+            let (mut cfg, migrated) = config::Config::load_migrating(&config_path);
+            if migrated {
+                log::info!("migrated the 1.x config");
+            }
+            let reset = cfg.reset_developer_mode();
+            if reset {
                 log::info!("developer mode reset for this session");
+            }
+            if migrated || reset {
                 if let Err(err) = cfg.save(&config_path) {
-                    log::warn!("cannot persist developer-mode reset: {err}");
+                    log::warn!("cannot save the config: {err}");
                 }
             }
 
             // Identify the instance in the title bar. Several instances can run on one machine
-            // (lobby host + joiners, or the dev pair) and are otherwise indistinguishable, so the
-            // netplay nickname is the one stable label a window can carry regardless of the role
-            // it later takes. Role/host is still chosen at runtime.
+            // (a host and joiners on loopback) and are otherwise indistinguishable, so the player
+            // name is the one stable label a window can carry regardless of the role it later
+            // takes.
             if let Some(window) = app.get_webview_window("main") {
-                let nickname = config::netplay_nickname(&cfg, None);
+                let nickname = config::player_name(&cfg, None);
                 if let Err(err) = window.set_title(&format!("The Cabinet — {nickname}")) {
                     log::warn!("cannot set the window title: {err}");
                 }
@@ -162,15 +162,6 @@ pub fn run() {
             commands::list_peers,
             commands::peer_health,
             commands::peers_health,
-            commands::list_roms,
-            commands::launch::launcher_info,
-            commands::launch::parity_status,
-            commands::launch::launch_match,
-            commands::launch::launch_dev_pair,
-            commands::launch::download_retroarch_core,
-            commands::launch::retroarch_hotkey_map,
-            commands::launch::stop_match,
-            commands::launch::match_status,
             commands::cartridge::cartridge_inspect,
             commands::cartridge::cartridge_install,
             commands::cartridge::cartridge_list,
@@ -200,7 +191,6 @@ pub fn run() {
             commands::cabinet::cabinet_place,
             commands::cabinet::cabinet_release,
             commands::cabinet::cabinet_request_permission,
-            commands::probe_port,
             diagnostics::log_dir,
             diagnostics::open_logs_dir,
             diagnostics::collect_diagnostics,

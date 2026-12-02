@@ -385,8 +385,7 @@ fn local(app: &AppHandle, loopback: bool) -> crate::error::Result<Local> {
             return Err("the tailnet is not available; hosting needs a tailnet address".into())
         }
     };
-    let name =
-        crate::config::netplay_nickname(&cfg, node.as_ref().map(|node| node.hostname.as_str()));
+    let name = crate::config::player_name(&cfg, node.as_ref().map(|node| node.hostname.as_str()));
     let tailnet = node
         .as_ref()
         .and_then(|node| node.ip.parse::<Ipv4Addr>().ok());

@@ -10,7 +10,7 @@ use super::room::{
 use super::store::Store;
 use super::trust::Grant;
 use crate::beacon::{RoomMount, Router};
-use crate::supervisor::{self, Capture, Exit, Stdin, Supervised};
+use crate::supervisor::{self, Capture, Exit, Supervised};
 use crate::sync::MutexExt;
 use crate::tasks::{self, TaskTree};
 use cabinet_cartridge::manifest::{Manifest, StepKind};
@@ -380,7 +380,7 @@ impl Actor {
             observer: None,
             stdout: Some(observer),
         };
-        let child = supervisor::spawn_with(&spec, Some(capture), Stdin::Piped)?;
+        let child = supervisor::spawn(&spec, Some(capture))?;
         log::info!(target: LOG_TARGET, "started {label} (pid {})", child.pid());
         child.send_line(&protocol::encode(&ToProgram::SessionStart(
             self.session_start(kind),

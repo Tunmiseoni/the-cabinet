@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { setConfig } from "@/lib/api";
 import {
   cartridgeHost,
   cartridgeJoin,
@@ -35,6 +36,19 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
     live.room.cartridge.id === card.id;
   const open = card ? roomFor(peers, card) : null;
   const textRef = useTextIn(card?.key ?? "", dir);
+  const config = data.config.data;
+  const hint = config?.legacyHint ?? null;
+  const hasSf3 = cards.some((item) => item.id === SF3_ID);
+
+  const dismissHint = () => {
+    if (!config) return;
+    void setConfig({ ...config, legacyHint: null }).then(data.config.mutate);
+  };
+
+  useEffect(() => {
+    if (hint && hasSf3) dismissHint();
+  }, [hint, hasSf3]);
+  const showHint = Boolean(hint) && !hasSf3;
 
   const pick = (next: number, step?: number) => {
     if (next < 0 || next >= cards.length) {
@@ -106,6 +120,15 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
 
   useControls({
     A,
+    B: showHint
+      ? {
+          label: "Hide the 2.0 note",
+          run: () => {
+            sfx.back();
+            dismissHint();
+          },
+        }
+      : null,
     X,
     Y: {
       label: "Friends' shelves",
@@ -161,6 +184,31 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
           )}
         </div>
         <div className="side">
+          {showHint && hint && (
+            <div className="block legacy">
+              <h3>Street Fighter III moved</h3>
+              <p className="quiet">
+                The Cabinet 2.0 plays every game through a cartridge, so the
+                old built-in launcher is gone. Get the SF3 cartridge from a
+                friend's shelf, or add the file someone sent you.
+                {hint.romDir && (
+                  <>
+                    {" "}Your ROMs were in <code>{hint.romDir}</code>: choose
+                    that folder when SF3 asks.
+                  </>
+                )}
+                {hint.retroarchPath && (
+                  <>
+                    {" "}RetroArch was at <code>{hint.retroarchPath}</code>;
+                    SF3 usually finds it by itself.
+                  </>
+                )}
+              </p>
+              <button type="button" className="pill" onClick={dismissHint}>
+                Got it
+              </button>
+            </div>
+          )}
           <h3>Friends online</h3>
           <FriendList
             kit={kit}
@@ -195,6 +243,8 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
     </>
   );
 }
+
+const SF3_ID = "sf3";
 
 function status(
   card: Card,

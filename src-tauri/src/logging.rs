@@ -65,19 +65,8 @@ pub fn prune_session_dirs(dir: &Path, keep: usize) -> crate::error::Result<usize
     Ok(removed)
 }
 
-pub fn emulator_log_path(session_dir: &std::path::Path, role: &str) -> PathBuf {
-    session_dir.join(format!("emulator-{role}.log"))
-}
-
 pub fn stamp_line(line: &str) -> String {
     format!("[{}] {line}", crate::time::utc_stamp())
-}
-
-pub fn open_emulator_log(
-    session_dir: &std::path::Path,
-    role: &str,
-) -> crate::error::Result<Arc<Mutex<File>>> {
-    open_log(&emulator_log_path(session_dir, role))
 }
 
 pub fn open_log(path: &Path) -> crate::error::Result<Arc<Mutex<File>>> {
@@ -126,19 +115,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emulator_log_path_is_per_role() {
-        let dir = std::path::Path::new("/tmp/session");
-        assert_eq!(
-            emulator_log_path(dir, "p1"),
-            std::path::PathBuf::from("/tmp/session/emulator-p1.log")
-        );
-        assert_eq!(
-            emulator_log_path(dir, "spectator"),
-            std::path::PathBuf::from("/tmp/session/emulator-spectator.log")
-        );
-    }
-
-    #[test]
     fn stamp_line_prefixes_a_utc_stamp() {
         let line = stamp_line("hello");
         assert!(line.starts_with('['), "got {line}");
@@ -150,7 +126,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cabinet-capture-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
-        let sink = open_emulator_log(&dir, "p1").unwrap();
+        let sink = open_log(&dir.join("cartridge-p1.log")).unwrap();
 
         let (tx, rx) = std::sync::mpsc::channel();
         let observer: LineObserver = Arc::new(move |line: &str| {

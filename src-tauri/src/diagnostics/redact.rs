@@ -9,16 +9,15 @@ pub(crate) fn redact(text: &str, cfg: &Config) -> String {
 }
 
 fn redact_configured(text: &str, cfg: &Config) -> String {
-    let mut out = text.to_string();
-    for (value, placeholder) in [
-        (cfg.handle.as_deref(), "<handle>"),
-        (cfg.default_peer_ip.as_deref(), "<peer-ip>"),
-    ] {
-        if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
-            out = out.replace(value, placeholder);
-        }
+    match cfg
+        .handle
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(handle) => text.replace(handle, "<handle>"),
+        None => text.to_string(),
     }
-    out
 }
 
 fn redact_home(text: &str) -> String {
@@ -149,16 +148,12 @@ mod tests {
     }
 
     #[test]
-    fn redacts_configured_handle_and_peer() {
+    fn redacts_the_configured_handle() {
         let cfg = Config {
             handle: Some("player-one".into()),
-            default_peer_ip: Some("100.64.0.2".into()),
             ..Config::default()
         };
-        assert_eq!(
-            redact("hi player-one at 100.64.0.2", &cfg),
-            "hi <handle> at <peer-ip>"
-        );
+        assert_eq!(redact_configured("hi player-one", &cfg), "hi <handle>");
     }
 
     #[test]
