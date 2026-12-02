@@ -2,6 +2,7 @@ use super::*;
 use crate::beacon::Beacon;
 use crate::cartridge::assets::tests::FakeFetch;
 use crate::cartridge::install::Installer;
+use crate::cartridge::room::RoomCartridge;
 use crate::cartridge::store::Installed;
 use crate::cartridge::testing::{build_cart, CartSpec, Scratch};
 use crate::cartridge::trust::Approval;
@@ -21,6 +22,7 @@ impl Source for StoreSource {
             protocol: PROTOCOL,
             app: "2.0.0".to_string(),
             items: adverts(&self.store.lock_or_recover()),
+            room: None,
         }
     }
 
@@ -416,4 +418,71 @@ fn only_a_trusted_publishers_newer_build_is_taken_as_an_update() {
     assert!(updates(two.store.lock_or_recover().registry(), &offers, &none).is_empty());
     one.beacon.stop();
     two.beacon.stop();
+}
+
+struct RoomSource(Option<OpenRoom>);
+
+impl Source for RoomSource {
+    fn reply(&self) -> ShelfReply {
+        ShelfReply {
+            protocol: PROTOCOL,
+            app: "2.0.0".to_string(),
+            items: Vec::new(),
+            room: self.0.clone(),
+        }
+    }
+
+    fn archive(&self, _digest: &str) -> Option<PathBuf> {
+        None
+    }
+}
+
+fn open_room(phase: Phase) -> Room {
+    Room {
+        protocol: crate::cartridge::room::PROTOCOL,
+        room_id: "r1".to_string(),
+        host: "host".to_string(),
+        cartridge: RoomCartridge {
+            publisher: "abcd".to_string(),
+            id: "sf3".to_string(),
+            version: Version::new(0, 1, 0),
+            digest: "0".repeat(64),
+            title: "3rd Strike".to_string(),
+        },
+        max_members: 8,
+        late_join: LateJoin::Always,
+        phase,
+        service: None,
+        members: Vec::new(),
+        message: None,
+        revision: 1,
+    }
+}
+
+#[test]
+fn a_peer_advertises_its_open_room() {
+    assert!(OpenRoom::of(&open_room(Phase::Closed)).is_none());
+    let open = OpenRoom::of(&open_room(Phase::Running)).unwrap();
+    assert_eq!(open.title, "3rd Strike");
+    let serve = |room: Option<OpenRoom>| {
+        let beacon = Beacon::serve(
+            &[IpAddr::V4(Ipv4Addr::LOCALHOST)],
+            0,
+            handler(Arc::new(RoomSource(room))),
+        )
+        .unwrap();
+        let peer = Peer {
+            name: "peer".to_string(),
+            host: "127.0.0.1".to_string(),
+            port: beacon.local_addresses()[0].port(),
+        };
+        (beacon, peer)
+    };
+    let (hosting, with_room) = serve(Some(open.clone()));
+    let (idle, without_room) = serve(None);
+    let (_, looked) = browse(&[with_room, without_room]);
+    assert_eq!(looked[0].room.as_ref(), Some(&open));
+    assert!(looked[1].room.is_none());
+    hosting.stop();
+    idle.stop();
 }

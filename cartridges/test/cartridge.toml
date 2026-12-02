@@ -10,6 +10,10 @@ platforms   = ["macos-aarch64", "linux-x86_64", "windows-x86_64"]
 max_members = 4
 late_join   = "always"
 
+[look]
+label   = ["#3d8bd4", "#7fd3ff"]
+marquee = ["#3ee8ff", "#1b6dd8"]
+
 [programs.echo.run]
 macos-aarch64  = "files/macos-aarch64/echo-cart"
 linux-x86_64   = "files/linux-x86_64/echo-cart"

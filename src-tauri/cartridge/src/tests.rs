@@ -40,7 +40,7 @@ type     = "dir"
 required = true
 "#;
 
-const FULL_MANIFEST: &str = r#"
+const FULL_MANIFEST: &str = r##"
 format      = 1
 id          = "full"
 version     = "1.0.0-rc.1"
@@ -51,6 +51,11 @@ platforms   = ["macos-aarch64", "windows-x86_64"]
 
 [room]
 late_join = "ask"
+
+[look]
+label      = ["#e2553b", "#ffb02e"]
+marquee    = ["#ff4d3a", "#ff9a3a"]
+room_style = "versus"
 
 [[settings]]
 key      = "game_dir"
@@ -139,7 +144,7 @@ path = "${setting:game_dir}/config.ini"
 [[touches]]
 registry  = 'HKCU\Software\Example'
 platforms = ["windows-x86_64"]
-"#;
+"##;
 
 fn parse(text: &str) -> crate::Result<Manifest> {
     Manifest::parse(text, None)
@@ -191,6 +196,9 @@ fn parses_every_section() {
     assert!(manifest.version.is_prerelease());
     assert_eq!(manifest.room.max_members, 8);
     assert_eq!(manifest.room.late_join, LateJoin::Ask);
+    let look = manifest.look.as_ref().unwrap();
+    assert_eq!(look.label[0], "#e2553b");
+    assert_eq!(look.room_style.as_deref(), Some("versus"));
     assert_eq!(manifest.settings.len(), 3);
     assert_eq!(manifest.assets.len(), 2);
     assert_eq!(manifest.capabilities.low_ports, vec![80, 443]);
@@ -266,6 +274,26 @@ fn validates_identity_and_platforms() {
         &TEST_MANIFEST.replace("max_members = 4", "max_members = 0"),
         "max_members",
     );
+}
+
+#[test]
+fn validates_the_look() {
+    assert!(parse(TEST_MANIFEST).unwrap().look.is_none());
+    let look = |section: &str| format!("{TEST_MANIFEST}\n[look]\n{section}\n");
+    parse(&look("label = [\"#000000\", \"#FFffFF\"]")).unwrap();
+    assert_problem(&look("label = [\"red\", \"#ffffff\"]"), "colour \"red\"");
+    assert_problem(
+        &look("label = [\"#000000\", \"#ffffff\"]\nmarquee = [\"#000\", \"#ffffff\"]"),
+        "colour \"#000\"",
+    );
+    assert_problem(
+        &look("label = [\"#000000\", \"#ffffff\"]\nroom_style = \"Fight Night\""),
+        "room_style",
+    );
+    assert!(matches!(
+        parse(&look("label = [\"#000000\"]")),
+        Err(Error::Toml(_))
+    ));
 }
 
 #[test]

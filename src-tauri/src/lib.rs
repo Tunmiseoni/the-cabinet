@@ -14,6 +14,7 @@ mod net;
 mod netplay;
 mod probe;
 mod process;
+mod progress;
 mod providers;
 mod roms;
 mod session;
@@ -96,6 +97,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(log_plugin)
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(session::Session::default())
@@ -103,7 +105,11 @@ pub fn run() {
         .manage(commands::cartridge::Cartridges::default())
         .manage(commands::shelf::Shelf::default())
         .setup(|app| {
-            use tauri::Manager;
+            use tauri::{Emitter, Manager};
+            let progress_app = app.handle().clone();
+            progress::set_sink(Box::new(move |report| {
+                let _ = progress_app.emit("cabinet://progress", report);
+            }));
             let dir = app.path().app_config_dir()?;
             migrate_legacy_config_dir(&dir);
 
@@ -183,6 +189,7 @@ pub fn run() {
             commands::cartridge::cartridge_session,
             commands::shelf::shelf_browse,
             commands::shelf::shelf_fetch,
+            commands::shelf::shelf_stage,
             commands::shelf::shelf_accept_update,
             commands::shelf::cartridge_pin,
             commands::shelf::cartridge_set_private,

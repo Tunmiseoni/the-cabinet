@@ -16,6 +16,10 @@ pub fn is_name(value: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
 }
 
+pub fn is_colour(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub fn is_sha256(value: &str) -> bool {
     value.len() == 64
         && value
@@ -125,6 +129,25 @@ impl Check<'_> {
         }
         if manifest.room.max_members == 0 {
             self.fail("room.max_members must be at least 1");
+        }
+    }
+
+    fn look(&mut self) {
+        let Some(look) = &self.manifest.look else {
+            return;
+        };
+        let colours = look.label.iter().chain(look.marquee.iter().flatten());
+        let bad: Vec<String> = colours
+            .filter(|colour| !is_colour(colour))
+            .map(|colour| format!("look: colour \"{colour}\" must be #rrggbb"))
+            .collect();
+        for problem in bad {
+            self.fail(problem);
+        }
+        if let Some(style) = &look.room_style {
+            if !is_name(style) {
+                self.fail(format!("look.room_style \"{style}\" is not a valid name"));
+            }
         }
     }
 
@@ -419,6 +442,7 @@ pub fn problems(manifest: &Manifest) -> Vec<String> {
         problems: Vec::new(),
     };
     check.top_level();
+    check.look();
     check.settings();
     check.programs();
     check.assets_and_checks();

@@ -17,6 +17,13 @@ impl Fetch for HttpFetch {
         let mut response = ureq::get(url)
             .call()
             .map_err(|err| format!("download of {url} failed: {err}"))?;
+        crate::progress::expect(
+            response
+                .headers()
+                .get("Content-Length")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.trim().parse().ok()),
+        );
         let mut reader = response
             .body_mut()
             .with_config()
@@ -51,7 +58,14 @@ pub fn ensure_assets(context: &Context<'_>, fetch: &dyn Fetch) -> crate::error::
         let partial = target.with_extension("partial");
         let result = (|| -> crate::error::Result<()> {
             let mut file = std::fs::File::create(&partial)?;
-            fetch.fetch(&download.url, &mut file)?;
+            let mut counted = crate::progress::Counted::new(
+                &mut file,
+                format!("Downloading {}", asset.id),
+                0,
+                None,
+            );
+            fetch.fetch(&download.url, &mut counted)?;
+            drop(counted);
             file.sync_all()?;
             drop(file);
             let actual = digest::sha256_file(&partial)?;

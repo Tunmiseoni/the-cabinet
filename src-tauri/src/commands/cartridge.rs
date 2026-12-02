@@ -10,7 +10,7 @@ use crate::cartridge::trust::{self, Approval, Grant, Outlook, PublisherView, Tru
 use crate::commands::config::load_config;
 use crate::error::CommandResult;
 use crate::sync::MutexExt;
-use cabinet_cartridge::manifest::{Capabilities, Setting};
+use cabinet_cartridge::manifest::{Capabilities, Look, Setting};
 use cabinet_cartridge::{archive, Platform, Version};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -114,17 +114,21 @@ pub struct Inspection {
     pub capability_lines: Vec<String>,
     pub outlook: Outlook,
     pub settings: Vec<Setting>,
+    pub look: Option<Look>,
     pub installed: bool,
 }
 
 #[tauri::command(async)]
 pub fn cartridge_inspect(app: AppHandle, path: PathBuf) -> CommandResult<Inspection> {
-    let inspected = archive::inspect(&path, Some(&cabinet_version()))
-        .map_err(crate::error::CabinetError::from)?;
+    Ok(inspect_file(&app, &path)?)
+}
+
+pub(crate) fn inspect_file(app: &AppHandle, path: &Path) -> crate::error::Result<Inspection> {
+    let inspected = archive::inspect(path, Some(&cabinet_version()))?;
     let manifest = inspected.manifest;
     let cartridge = CartridgeRef::new(inspected.publisher.as_ref(), &manifest.id);
     let publisher = inspected.publisher.as_ref();
-    let (installed, trust, outlook) = with_store(&app, |store| {
+    let (installed, trust, outlook) = with_store(app, |store| {
         let registry = store.registry();
         Ok((
             registry
@@ -148,6 +152,7 @@ pub fn cartridge_inspect(app: AppHandle, path: PathBuf) -> CommandResult<Inspect
         outlook,
         capabilities: manifest.capabilities,
         settings: manifest.settings,
+        look: manifest.look,
         installed,
     })
 }
@@ -198,6 +203,7 @@ pub struct Listed {
     pub trust: PublisherView,
     pub grant: Grant,
     pub title: Option<String>,
+    pub look: Option<Look>,
     pub settings_schema: Vec<Setting>,
 }
 
@@ -220,6 +226,7 @@ pub fn cartridge_list(app: AppHandle) -> CommandResult<Vec<Listed>> {
                         .publisher_view(entry.publisher_key.as_ref()),
                     grant: store.grant(entry),
                     title: manifest.as_ref().map(|manifest| manifest.title.clone()),
+                    look: manifest.as_ref().and_then(|manifest| manifest.look.clone()),
                     settings_schema: manifest
                         .map(|manifest| manifest.settings)
                         .unwrap_or_default(),
@@ -266,10 +273,27 @@ pub fn cartridge_uninstall(
     })?)
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublisherListed {
+    pub fingerprint: String,
+    pub name: String,
+    pub trusted_at: u64,
+}
+
 #[tauri::command(async)]
-pub fn cartridge_publishers(app: AppHandle) -> CommandResult<Vec<TrustedPublisher>> {
+pub fn cartridge_publishers(app: AppHandle) -> CommandResult<Vec<PublisherListed>> {
     Ok(with_store(&app, |store| {
-        Ok(store.registry().publishers.clone())
+        Ok(store
+            .registry()
+            .publishers
+            .iter()
+            .map(|publisher: &TrustedPublisher| PublisherListed {
+                fingerprint: publisher.key.fingerprint(),
+                name: publisher.name.clone(),
+                trusted_at: publisher.trusted_at,
+            })
+            .collect())
     })?)
 }
 
@@ -435,11 +459,11 @@ pub fn cartridge_host(
         .iter()
         .any(|address| address.ip().to_string() == local.address)
     {
-        return Err(match problem {
-            Some(err) => err,
-            None => format!("this Cabinet is not listening on {}", local.address).into(),
+        match problem {
+            Some(err) => log::warn!("cannot host on {}: {err}", local.address),
+            None => log::warn!("cannot host: not listening on {}", local.address),
         }
-        .into());
+        return Err("This computer isn't on the tailnet right now, so friends couldn't reach your room. Check that Tailscale is running and signed in, then try again.".into());
     }
     let session = Session::host(
         prepared,

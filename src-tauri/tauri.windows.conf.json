@@ -1,0 +1,15 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "The Cabinet",
+        "width": 1000,
+        "height": 700,
+        "minWidth": 720,
+        "minHeight": 520,
+        "decorations": false,
+        "backgroundColor": "#0b0b0d"
+      }
+    ]
+  }
+}

@@ -81,8 +81,8 @@ pub fn clean_name(name: &str) -> Result<String, String> {
 
 fn scope(scope: Scope) -> &'static str {
     match scope {
-        Scope::Session => "while a session runs",
-        Scope::Install => "while it is installed",
+        Scope::Session => "only while you're in a room",
+        Scope::Install => "until you remove the cartridge",
     }
 }
 
@@ -91,13 +91,14 @@ pub fn describe(capabilities: &Capabilities) -> Vec<String> {
     if !capabilities.low_ports.is_empty() {
         let ports: Vec<String> = capabilities.low_ports.iter().map(u16::to_string).collect();
         lines.push(format!(
-            "let its service listen on port {}",
-            ports.join(", ")
+            "Run its game server on port {}, which normally needs administrator rights, {}",
+            ports.join(", "),
+            scope(Scope::Session)
         ));
     }
     if let Some(hosts) = &capabilities.hosts {
         lines.push(format!(
-            "point {} at the room's service {}",
+            "Send this computer's traffic for {} to the room's game server, {}",
             hosts.names.join(", "),
             scope(hosts.scope)
         ));
@@ -107,14 +108,14 @@ pub fn describe(capabilities: &Capabilities) -> Vec<String> {
             .stores
             .iter()
             .map(|store| match store {
-                CaStore::System => "system store",
-                CaStore::Bottle => "bottle",
+                CaStore::System => "your computer's certificate store",
+                CaStore::Bottle => "the game's Wine bottle",
             })
             .collect();
         lines.push(format!(
-            "trust its certificate authority for {} ({}) {}",
+            "Trust its own security certificate for {} and nothing else, in {}, {}",
             ca.permitted_names.join(", "),
-            stores.join(", "),
+            stores.join(" and "),
             scope(ca.scope)
         ));
     }
@@ -124,14 +125,14 @@ pub fn describe(capabilities: &Capabilities) -> Vec<String> {
             .iter()
             .map(|port| {
                 let proto = match port.proto {
-                    Proto::Tcp => "tcp",
-                    Proto::Udp => "udp",
+                    Proto::Tcp => "TCP",
+                    Proto::Udp => "UDP",
                 };
-                format!("{proto} {}", port.port)
+                format!("{} ({proto})", port.port)
             })
             .collect();
         lines.push(format!(
-            "open the firewall for inbound {} {}",
+            "Let other players reach it through your firewall on port {}, {}",
             ports.join(", "),
             scope(firewall.scope)
         ));
@@ -564,10 +565,10 @@ mod tests {
         assert_eq!(
             describe(&capabilities),
             vec![
-                "let its service listen on port 80, 443",
-                "point api.example-game.net at the room's service while a session runs",
-                "trust its certificate authority for example-game.net (system store, bottle) while it is installed",
-                "open the firewall for inbound tcp 55435 while a session runs",
+                "Run its game server on port 80, 443, which normally needs administrator rights, only while you're in a room",
+                "Send this computer's traffic for api.example-game.net to the room's game server, only while you're in a room",
+                "Trust its own security certificate for example-game.net and nothing else, in your computer's certificate store and the game's Wine bottle, until you remove the cartridge",
+                "Let other players reach it through your firewall on port 55435 (TCP), only while you're in a room",
             ]
         );
         assert!(describe(&Capabilities::default()).is_empty());
