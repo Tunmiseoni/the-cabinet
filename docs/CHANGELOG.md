@@ -1,0 +1,37 @@
+# Changelog — The Cabinet
+
+What changed in each version, written for players. The release workflow puts a version's section on
+its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
+here, so add the entry in the same change as the version bump.
+
+## 2.0.1 — 2026-12-02
+
+- The versus room screen has been redrawn as an arcade attract-mode screen. Player names appear as neon signs, the score is a big pixel counter, and "Waiting for X to coin in" blinks at the bottom.
+
+New to 2.0? See the [2.0.0 notes](https://github.com/Tunmiseoni/the-cabinet/releases/tag/v2.0.0) for everything that changed since 1.x (cartridges, shelves, rooms, the helper). **1.x and 2.0 can't play in the same room, so everyone needs to update.**
+
+## 2.0.0 — 2026-12-02
+
+**The big change: games are now "cartridges."**
+In 1.x, The Cabinet had Street Fighter III built in. In 2.0 the app doesn't contain any game itself. Each game is a **cartridge**, a single signed file with everything the game needs: how to launch it, the settings you fill in, the files it downloads and checks, and any system changes it needs. New games can be added without updating the app.
+
+- **A new look.** The whole window is now an arcade cabinet: a marquee across the top, a CRT-style screen and an A/B/X/Y button panel. You can use a keyboard, a gamepad or a mouse.
+- **Shelves.** Every Cabinet shows the cartridges it holds on a "shelf." You can browse your friends' shelves, see who's online and how good the connection is (ping, direct or relayed), and copy a cartridge straight from a friend, with no website involved. If a download stops partway, it carries on from another friend who has the same cartridge.
+- **Rooms.** A friend's open room shows on their shelf and you join with one press. The room always uses the host's version of the game. If you don't have that version, you get it from the host automatically, so there are no more version mismatches.
+- **Trusted publishers.** The first time you see a cartridge from a new publisher, you decide whether to trust it. Updates from publishers you trust download in the background and switch over when you're not playing. If an update asks for new system access, it waits for your OK.
+- **The helper.** Some games need small system changes, such as a firewall allowance or a hosts entry. A small helper service makes them only while you're playing and undoes them afterwards, even if something crashes. Only cartridges from publishers you trust can use it, and it runs on macOS, Windows and Linux.
+- **Settings → Playing → "Minimise The Cabinet while I play"** (off by default). The app gets out of the way while a match runs.
+- **Cabinet mode** (optional, not on macOS yet) puts the game window inside the cabinet frame.
+
+### Street Fighter III
+SF3 is now its own cartridge ([the-cabinet-sf3-cartridge](https://github.com/Tunmiseoni/the-cabinet-sf3-cartridge)). It finds your RetroArch install by itself and downloads the right emulator core, so ROM scans and core downloads are no longer part of the app.
+
+### Coming from 1.x
+- Your name and app settings carry over automatically.
+- A note on your shelf points you to the SF3 cartridge. It goes away once SF3 is installed.
+- ⚠️ **1.x and 2.0 can't play in the same room, so everyone needs to update.**
+
+
+## 0.1.x
+
+The 1.x line (built-in Street Fighter III over RetroArch) kept no changelog; see `docs/history/`.
