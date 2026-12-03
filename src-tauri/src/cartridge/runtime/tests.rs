@@ -600,6 +600,7 @@ impl FakeSystem {
             hosts: system.hosts.clone(),
             user: None,
             flush: false,
+            approvals: Default::default(),
             programs: Some(cabinet_helper::firewall::Programs {
                 firewall: cfg!(target_os = "macos").then(|| {
                     Box::new(system.firewall.clone())

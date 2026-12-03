@@ -266,7 +266,10 @@ pub struct Port {
 #[serde(deny_unknown_fields)]
 pub struct Firewall {
     pub scope: Scope,
+    #[serde(default)]
     pub inbound: Vec<Port>,
+    #[serde(default)]
+    pub programs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

@@ -1,4 +1,5 @@
 pub mod anchors;
+pub mod approvals;
 pub mod client;
 pub mod engine;
 pub mod firewall;
@@ -64,10 +65,10 @@ impl log::Log for StderrLog {
 
 #[cfg(not(windows))]
 const USAGE: &str =
-    "usage: cabinet-helper daemon --uid <uid> | install --uid <uid> | uninstall | version";
+    "usage: cabinet-helper daemon --uid <uid> | install --uid <uid> [--approve-for <publisher/id> [--approve-name <name>]... [--approve-program <path>]...]... | uninstall | version";
 #[cfg(windows)]
 const USAGE: &str =
-    "usage: cabinet-helper daemon --sid <sid> | install --sid <sid> | uninstall | version";
+    "usage: cabinet-helper daemon --sid <sid> | install --sid <sid> [--approve-for <publisher/id> [--approve-name <name>]... [--approve-program <path>]...]... | uninstall | version";
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn dispatch(args: &[&str]) -> Result<(), String> {
@@ -78,7 +79,9 @@ fn dispatch(args: &[&str]) -> Result<(), String> {
     };
     match args {
         ["daemon", "--uid", value] => system::daemon(uid(value)?),
-        ["install", "--uid", value] => system::install(uid(value)?),
+        ["install", "--uid", value, rest @ ..] => {
+            system::install(uid(value)?, &approvals::Approvals::parse(rest)?)
+        }
         ["uninstall"] => system::uninstall(),
         _ => Err(USAGE.to_string()),
     }
@@ -88,7 +91,9 @@ fn dispatch(args: &[&str]) -> Result<(), String> {
 fn dispatch(args: &[&str]) -> Result<(), String> {
     match args {
         ["daemon", "--sid", sid] => system::daemon(sid),
-        ["install", "--sid", sid] => system::install(sid),
+        ["install", "--sid", sid, rest @ ..] => {
+            system::install(sid, &approvals::Approvals::parse(rest)?)
+        }
         ["uninstall"] => system::uninstall(),
         _ => Err(USAGE.to_string()),
     }

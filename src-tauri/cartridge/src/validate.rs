@@ -392,8 +392,15 @@ impl Check<'_> {
             }
         }
         if let Some(firewall) = &capabilities.firewall {
-            if firewall.inbound.is_empty() {
-                self.fail("capabilities.firewall.inbound is empty");
+            if firewall.inbound.is_empty() && firewall.programs.is_empty() {
+                self.fail("capabilities.firewall needs `inbound` ports or `programs`");
+            }
+            for program in &firewall.programs {
+                let what = format!("capabilities.firewall program \"{program}\"");
+                self.template(&what, program, &["setting"]);
+                if !program.starts_with("${setting:") {
+                    self.fail(format!("{what}: must start with a setting"));
+                }
             }
             for port in &firewall.inbound {
                 if port.port == 0 {

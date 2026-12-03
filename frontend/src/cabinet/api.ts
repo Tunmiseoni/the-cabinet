@@ -79,6 +79,9 @@ export const cartridgeHost = (publisher: string, id: string, loopback = false) =
 export const cartridgeJoin = (host: string, port: number, loopback = false) =>
   invoke<SessionView>("cartridge_join", { host, port, loopback });
 
+export const roomReview = (host: string, port: number, loopback = false) =>
+  invoke<Staged | null>("room_review", { host, port, loopback });
+
 export const cartridgeStart = () => invoke<void>("cartridge_start");
 
 export const cartridgeAction = (id: string) =>

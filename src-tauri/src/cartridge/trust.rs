@@ -131,11 +131,19 @@ pub fn describe(capabilities: &Capabilities) -> Vec<String> {
                 format!("{} ({proto})", port.port)
             })
             .collect();
-        lines.push(format!(
-            "Let other players reach it through your firewall on port {}, {}",
-            ports.join(", "),
-            scope(firewall.scope)
-        ));
+        if !ports.is_empty() {
+            lines.push(format!(
+                "Let other players reach it through your firewall on port {}, {}",
+                ports.join(", "),
+                scope(firewall.scope)
+            ));
+        }
+        for program in &firewall.programs {
+            lines.push(format!(
+                "Let other players on your tailnet reach {program} through your firewall on any port, {}",
+                scope(firewall.scope)
+            ));
+        }
     }
     lines
 }

@@ -1,4 +1,5 @@
 pub(crate) mod assets;
+pub(crate) mod bottle;
 pub(crate) mod catrust;
 pub(crate) mod context;
 pub(crate) mod detect;

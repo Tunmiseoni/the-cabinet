@@ -7,7 +7,6 @@ import type { Updater } from "@/lib/updater";
 import {
   cartridgeApproveCapabilities,
   cartridgeForgetPublisher,
-  cartridgeJoin,
   cartridgePin,
   cartridgePublishers,
   cartridgeSetPrivate,
@@ -21,6 +20,7 @@ import {
 } from "../api";
 import { useControls } from "../controls";
 import { useScene, type Kit } from "../kit";
+import { joinRoom } from "../join";
 import { HOUSE, longKey } from "../look";
 import { fromListed } from "../model";
 import { Seal } from "../parts";
@@ -774,16 +774,15 @@ function Developer({ kit }: { kit: Kit }) {
               className="pill"
               disabled={kit.busy || Boolean(kit.data.live) || !address.trim()}
               onClick={() =>
-                void kit.run(async () => {
+                void kit.run(() => {
                   const [host, given] = address.trim().split(":");
-                  const session = await cartridgeJoin(
+                  return joinRoom(
+                    kit,
                     host,
                     given ? Number.parseInt(given, 10) : port,
+                    host,
                     loopback,
                   );
-                  kit.data.session.mutate(session);
-                  sfx.coin();
-                  kit.go("room");
                 })
               }
             >

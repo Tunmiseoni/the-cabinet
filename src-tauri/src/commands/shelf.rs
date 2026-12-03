@@ -229,6 +229,41 @@ pub fn fetch_and_install(
     installed
 }
 
+/// Fetches a room's build for a joiner, but installs it only when a trusted publisher signed it:
+/// anything else is looked at first (`room_review`), since installing it means running its code.
+pub fn fetch_trusted_and_install(
+    app: &AppHandle,
+    holders: &[Peer],
+    digest: &str,
+) -> crate::error::Result<Installed> {
+    let path = shelf_path(app, FETCH_DIR, digest)?;
+    shelf::download(holders, digest, &path)?;
+    let installed = refuse_untrusted(app, &path)
+        .and_then(|()| install_file(app, &path, None, &Approval::default()));
+    let _ = std::fs::remove_file(&path);
+    installed
+}
+
+fn refuse_untrusted(app: &AppHandle, path: &std::path::Path) -> crate::error::Result<()> {
+    let inspected = archive::inspect(path, Some(&cabinet_version()))?;
+    let trusted = with_store(app, |store| {
+        Ok(store.registry().is_trusted(inspected.publisher.as_ref()))
+    })?;
+    if trusted {
+        return Ok(());
+    }
+    Err(format!(
+        "{} is {}; look at it and add it to your shelf before joining",
+        inspected.manifest.title,
+        if inspected.publisher.is_some() {
+            "from a publisher you don't trust"
+        } else {
+            "unsigned"
+        }
+    )
+    .into())
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OfferView {
@@ -336,12 +371,17 @@ pub fn shelf_stage(
 ) -> CommandResult<Staged> {
     let (offers, _) = shelf::browse(&peers(&app, hosts)?);
     let offer = pick(&offers, &publisher, &id, digest.as_deref())?;
-    let path = shelf_path(&app, STAGED_DIR, &offer.digest)?;
+    Ok(stage(&app, &offer.holders, &offer.digest)?)
+}
+
+/// Downloads a build into the staging folder for the add screen to show before anything installs.
+pub fn stage(app: &AppHandle, holders: &[Peer], digest: &str) -> crate::error::Result<Staged> {
+    let path = shelf_path(app, STAGED_DIR, digest)?;
     if let Some(dir) = path.parent() {
         let _ = std::fs::remove_dir_all(dir);
     }
-    shelf::download(&offer.holders, &offer.digest, &path)?;
-    let inspection = inspect_file(&app, &path)?;
+    shelf::download(holders, digest, &path)?;
+    let inspection = inspect_file(app, &path)?;
     Ok(Staged { path, inspection })
 }
 

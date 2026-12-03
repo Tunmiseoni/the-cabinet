@@ -118,6 +118,31 @@ impl Prepared {
         }
     }
 
+    pub fn ensure_bottle_ca(&self) -> crate::error::Result<()> {
+        let Some(key) = super::bottle::wanted(&self.manifest) else {
+            return Ok(());
+        };
+        if self.grant != Grant::Granted {
+            return Ok(());
+        }
+        let bottle = match self.settings.get(key).and_then(Value::as_str) {
+            Some(bottle) if !bottle.is_empty() => PathBuf::from(bottle),
+            _ => {
+                return Err(format!(
+                    "{} needs its bottle setting \"{key}\" to trust its certificate authority",
+                    self.manifest.title
+                )
+                .into())
+            }
+        };
+        let ca = catrust::declared(&self.manifest, &self.cartridge_dir, crate::time::now_ms())?
+            .ok_or("the certificate authority is not declared")?;
+        let wine = super::bottle::system()
+            .ok_or("CrossOver is not installed in Applications, so the bottle cannot trust the certificate authority")?;
+        super::bottle::ensure(&wine, &bottle, &ca.der, &self.data_dir)?;
+        Ok(())
+    }
+
     fn listeners(&self, host: bool) -> Vec<String> {
         let mut programs: Vec<String> = Vec::new();
         let steps: &[StepKind] = if host {
@@ -146,7 +171,26 @@ impl Prepared {
         )
         .with_ca(self.ca.clone())
         .with_programs(self.listeners(host))
+        .with_game_programs(self.game_programs())
         .with_service_program(host.then(|| self.service_program()).flatten())
+    }
+
+    pub fn game_programs(&self) -> Vec<String> {
+        let Some(firewall) = &self.manifest.capabilities.firewall else {
+            return Vec::new();
+        };
+        let context = self.context();
+        firewall
+            .programs
+            .iter()
+            .filter_map(|template| match context.expand_path(template) {
+                Ok(path) => Some(path.to_string_lossy().into_owned()),
+                Err(err) => {
+                    log::warn!("cannot work out the program \"{template}\": {err}");
+                    None
+                }
+            })
+            .collect()
     }
 
     fn service_program(&self) -> Option<String> {
@@ -801,6 +845,7 @@ impl Session {
         observer: Observer,
     ) -> crate::error::Result<Session> {
         prepared.preflight()?;
+        prepared.ensure_bottle_ca()?;
         let privileges = prepared.privileges(options.helper, true);
         privileges.check()?;
         let room = Room {
@@ -889,6 +934,7 @@ impl Session {
         let preview = client.room(None)?;
         let prepared = prepare(&preview.cartridge)?;
         prepared.preflight()?;
+        prepared.ensure_bottle_ca()?;
         let privileges = prepared.privileges(options.helper, false);
         privileges.check()?;
         let room = client.join(&JoinRequest {

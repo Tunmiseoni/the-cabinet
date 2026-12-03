@@ -32,6 +32,7 @@ pub struct Config {
     pub flush: bool,
     pub programs: Option<crate::firewall::Programs>,
     pub anchors: Option<Box<dyn crate::anchors::Anchors>>,
+    pub approvals: crate::approvals::Approvals,
 }
 
 struct State {
@@ -72,7 +73,8 @@ impl Shared {
             .map_err(|err| format!("cannot create {}: {err}", config.state_dir.display()))?;
         let mut engine = Engine::open(&config.state_dir, &config.hosts, config.flush)?
             .with_programs(config.programs)
-            .with_anchors(config.anchors);
+            .with_anchors(config.anchors)
+            .with_approvals(config.approvals);
         let (undone, failures) = engine.sweep(|_| false);
         if undone > 0 || !failures.is_empty() {
             log::info!("startup sweep: {undone} undone, {} failed", failures.len());

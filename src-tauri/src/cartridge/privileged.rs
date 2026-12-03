@@ -44,6 +44,7 @@ pub fn session_changes(
     service: &str,
     programs: &[String],
     service_program: Option<&str>,
+    game_programs: &[String],
 ) -> Result<Vec<Change>, String> {
     let mut changes = Vec::new();
     if let Some(program) = service_program.filter(|_| low_ports_through_helper(capabilities)) {
@@ -59,12 +60,22 @@ pub fn session_changes(
         });
     }
     if let Some(firewall) = &capabilities.firewall {
-        changes.extend(programs.iter().map(|program| Change::Firewall {
-            program: program.clone(),
-            ports: firewall.inbound.clone(),
-            keep: false,
-            opened: Vec::new(),
-        }));
+        if !firewall.inbound.is_empty() {
+            changes.extend(programs.iter().map(|program| Change::Firewall {
+                program: program.clone(),
+                ports: firewall.inbound.clone(),
+                keep: false,
+                opened: Vec::new(),
+            }));
+        }
+        if !cfg!(target_os = "macos") {
+            changes.extend(game_programs.iter().map(|program| Change::Firewall {
+                program: program.clone(),
+                ports: Vec::new(),
+                keep: false,
+                opened: Vec::new(),
+            }));
+        }
     }
     Ok(changes)
 }
@@ -79,11 +90,11 @@ fn settled(capabilities: &Capabilities) -> Vec<&'static str> {
         if !capabilities.low_ports.is_empty() {
             items.push("low_ports");
         }
-        if capabilities
-            .trust_ca
-            .as_ref()
-            .is_some_and(|ca| ca.stores == [CaStore::System])
-        {
+        if capabilities.trust_ca.as_ref().is_some_and(|ca| {
+            ca.stores
+                .iter()
+                .all(|store| matches!(store, CaStore::System | CaStore::Bottle))
+        }) {
             items.push("trust_ca");
         }
         if capabilities
@@ -97,11 +108,19 @@ fn settled(capabilities: &Capabilities) -> Vec<&'static str> {
     if cfg!(windows) && !capabilities.low_ports.is_empty() {
         items.push("low_ports");
     }
-    if cfg!(any(target_os = "linux", windows))
+    if cfg!(target_os = "linux")
         && capabilities
             .trust_ca
             .as_ref()
             .is_some_and(|ca| ca.stores == [CaStore::System])
+    {
+        items.push("trust_ca");
+    }
+    if cfg!(windows)
+        && capabilities
+            .trust_ca
+            .as_ref()
+            .is_some_and(|ca| ca.stores.contains(&CaStore::System))
     {
         items.push("trust_ca");
     }
@@ -153,6 +172,7 @@ pub struct Privileges {
     ca: CaState,
     programs: Vec<String>,
     service_program: Option<String>,
+    game_programs: Vec<String>,
     lease: Option<Box<dyn Lease>>,
 }
 
@@ -173,12 +193,18 @@ impl Privileges {
             ca: CaState::NotNeeded,
             programs: Vec::new(),
             service_program: None,
+            game_programs: Vec::new(),
             lease: None,
         }
     }
 
     pub fn with_programs(mut self, programs: Vec<String>) -> Self {
         self.programs = programs;
+        self
+    }
+
+    pub fn with_game_programs(mut self, programs: Vec<String>) -> Self {
+        self.game_programs = programs;
         self
     }
 
@@ -262,6 +288,7 @@ impl Privileges {
             service,
             &self.programs,
             self.service_program.as_deref(),
+            &self.game_programs,
         )?;
         let mut lease = helper.lease()?;
         for change in changes {
@@ -280,6 +307,52 @@ impl Privileges {
             }
         }
     }
+}
+
+pub fn approvals(store: &super::store::Store) -> cabinet_helper::approvals::Approvals {
+    let mut approvals = cabinet_helper::approvals::Approvals::default();
+    let Some(platform) = cabinet_cartridge::platform::Platform::current() else {
+        return approvals;
+    };
+    let cartridges: Vec<CartridgeRef> = store
+        .registry()
+        .entries
+        .iter()
+        .map(|entry| entry.cartridge.clone())
+        .collect();
+    for cartridge in &cartridges {
+        let Ok(prepared) = super::runtime::Prepared::from_store(store, cartridge, None, platform)
+        else {
+            continue;
+        };
+        if prepared.grant != Grant::Granted {
+            continue;
+        }
+        let capabilities = &prepared.manifest.capabilities;
+        let mut names: Vec<String> = capabilities
+            .hosts
+            .iter()
+            .flat_map(|hosts| hosts.names.clone())
+            .collect();
+        if cfg!(target_os = "linux") {
+            names.extend(
+                capabilities
+                    .trust_ca
+                    .iter()
+                    .flat_map(|ca| ca.permitted_names.clone()),
+            );
+        }
+        let owner = owner(cartridge);
+        for name in names {
+            approvals.approve_name(&owner, &name);
+        }
+        if !cfg!(target_os = "macos") {
+            for program in prepared.game_programs() {
+                approvals.approve_program(&owner, &program);
+            }
+        }
+    }
+    approvals
 }
 
 #[cfg(any(unix, all(windows, test)))]
@@ -565,6 +638,7 @@ pub(crate) mod tests {
                     proto: cabinet_cartridge::manifest::Proto::Tcp,
                     port: 55440,
                 }],
+                programs: Vec::new(),
             }),
             ..hosts()
         };
@@ -627,7 +701,7 @@ pub(crate) mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_session_waits_for_its_certificate_authority_and_the_bottle_store_is_not_built() {
+    fn a_session_waits_for_its_certificate_authority_and_the_bottle_store_is_settled_on_macos() {
         let helper = || -> Option<SharedHelper> { Some(Arc::new(FakeHelper::default())) };
         let system = trusts_ca(&[CaStore::System]);
         privileges(helper(), &system, Grant::Granted)
@@ -639,14 +713,14 @@ pub(crate) mod tests {
             .check()
             .unwrap_err();
         assert_eq!(err, "not trusted yet");
-        let err = privileges(
+        privileges(
             helper(),
             &trusts_ca(&[CaStore::System, CaStore::Bottle]),
             Grant::Granted,
         )
+        .with_ca(CaState::Ready)
         .check()
-        .unwrap_err();
-        assert!(err.contains("bottle store"), "{err}");
+        .unwrap();
     }
 
     #[cfg(target_os = "macos")]
@@ -659,6 +733,7 @@ pub(crate) mod tests {
                     proto: cabinet_cartridge::manifest::Proto::Tcp,
                     port: 55440,
                 }],
+                programs: Vec::new(),
             }),
             ..Capabilities::default()
         };
@@ -751,6 +826,37 @@ pub(crate) mod tests {
             .all(|(_, change)| !matches!(change, Change::LowPorts { .. })));
         assert_eq!(applied.lock_or_recover().len(), 1);
         privileges.release();
+    }
+
+    #[test]
+    fn game_programs_get_any_port_from_the_tailnet_except_on_macos() {
+        let capabilities = Capabilities {
+            firewall: Some(cabinet_cartridge::manifest::Firewall {
+                scope: Scope::Session,
+                inbound: Vec::new(),
+                programs: vec!["${setting:game_dir}/game.exe".to_string()],
+            }),
+            ..Capabilities::default()
+        };
+        let changes = session_changes(
+            &capabilities,
+            "127.0.0.1",
+            &["/store/cart".to_string()],
+            None,
+            &["/games/example/game.exe".to_string()],
+        )
+        .unwrap();
+        let expected = if cfg!(target_os = "macos") {
+            Vec::new()
+        } else {
+            vec![Change::Firewall {
+                program: "/games/example/game.exe".to_string(),
+                ports: Vec::new(),
+                keep: false,
+                opened: Vec::new(),
+            }]
+        };
+        assert_eq!(changes, expected);
     }
 
     #[test]

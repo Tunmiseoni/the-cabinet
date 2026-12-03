@@ -339,6 +339,7 @@ fn session(report: &mut Report, address: &str) {
         "127.0.0.1",
         std::slice::from_ref(&program),
         Some(&program),
+        &[],
     ) {
         Ok(changes) => changes,
         Err(err) => {
@@ -726,7 +727,7 @@ fn guided() -> ExitCode {
     let installed = report
         .outcome(
             "the helper installs",
-            helper::helper_install().map_err(|err| err.to_string()),
+            helper::install(&Default::default()).map_err(|err| err.to_string()),
         )
         .is_some();
     let status = helper::helper_status();

@@ -17,6 +17,7 @@ pub struct HelperStatus {
 mod system {
     use super::HelperStatus;
     use crate::cartridge::privileged;
+    use cabinet_helper::approvals::Approvals;
     use cabinet_helper::protocol::VERSION;
     use cabinet_helper::system::INSTALLED;
     use std::path::{Path, PathBuf};
@@ -138,23 +139,27 @@ mod system {
         }
     }
 
-    const INSTALL_PROMPT: &str = "The Cabinet wants to install its helper, which makes the system changes a cartridge was approved for and undoes them afterwards.";
+    fn install_args(uid: &str, approvals: &Approvals) -> Vec<String> {
+        let mut args = vec!["install".to_string(), "--uid".to_string(), uid.to_string()];
+        args.extend(approvals.args());
+        args
+    }
 
     #[cfg(target_os = "macos")]
-    pub fn install() -> crate::error::Result<()> {
+    pub fn install(approvals: &Approvals) -> crate::error::Result<()> {
         let uid = unsafe { libc::getuid() }.to_string();
-        as_admin(INSTALL_PROMPT, &bundled()?, &["install", "--uid", &uid])
+        let args = install_args(&uid, approvals);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        as_admin(&super::install_prompt(approvals), &bundled()?, &args)
     }
 
     #[cfg(target_os = "linux")]
-    pub fn install() -> crate::error::Result<()> {
+    pub fn install(approvals: &Approvals) -> crate::error::Result<()> {
         let uid = unsafe { libc::getuid() }.to_string();
         let staged = Staged::copy(&bundled()?)?;
-        as_admin(
-            INSTALL_PROMPT,
-            &staged.program(),
-            &["install", "--uid", &uid],
-        )
+        let args = install_args(&uid, approvals);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        as_admin(&super::install_prompt(approvals), &staged.program(), &args)
     }
 
     pub fn uninstall() -> crate::error::Result<()> {
@@ -170,6 +175,7 @@ mod system {
 mod system {
     use super::HelperStatus;
     use crate::cartridge::privileged;
+    use cabinet_helper::approvals::Approvals;
     use cabinet_helper::protocol::VERSION;
     use cabinet_helper::win;
     use std::path::{Path, PathBuf};
@@ -250,10 +256,14 @@ mod system {
         }
     }
 
-    pub fn install() -> crate::error::Result<()> {
-        log::info!("The Cabinet wants to install its helper, which makes the system changes a cartridge was approved for and undoes them afterwards.");
+    pub fn install(approvals: &Approvals) -> crate::error::Result<()> {
+        log::info!("{}", super::install_prompt(approvals));
         let user = win::current_user()?;
-        as_admin(&bundled()?, &format!("install --sid {user}"))
+        let mut command = format!("install --sid {user}");
+        for arg in approvals.args() {
+            command.push_str(&format!(" \"{arg}\""));
+        }
+        as_admin(&bundled()?, &command)
     }
 
     pub fn uninstall() -> crate::error::Result<()> {
@@ -279,7 +289,7 @@ mod system {
         }
     }
 
-    pub fn install() -> crate::error::Result<()> {
+    pub fn install(_: &cabinet_helper::approvals::Approvals) -> crate::error::Result<()> {
         Err(UNAVAILABLE.into())
     }
 
@@ -293,9 +303,43 @@ pub fn helper_status() -> HelperStatus {
     system::status()
 }
 
+const INSTALL_PROMPT: &str = "The Cabinet wants to install its helper, which makes the system changes a cartridge was approved for and undoes them afterwards.";
+
+fn install_prompt(approvals: &cabinet_helper::approvals::Approvals) -> String {
+    let mut prompt = INSTALL_PROMPT.to_string();
+    for owned in &approvals.owners {
+        let (publisher, id) = owned.owner.split_once('/').unwrap_or(("", &owned.owner));
+        let mut allows = Vec::new();
+        if !owned.names.is_empty() {
+            allows.push(format!(
+                "point these names at a friend's machine during a session: {}",
+                owned.names.join(", ")
+            ));
+        }
+        if !owned.programs.is_empty() {
+            allows.push(format!(
+                "let players on your tailnet reach these programs during a session: {}",
+                owned.programs.join(", ")
+            ));
+        }
+        prompt.push_str(&format!(
+            " For the cartridge {id} (publisher key {publisher}) it may {}.",
+            allows.join("; and ")
+        ));
+    }
+    prompt
+}
+
 #[tauri::command(async)]
-pub fn helper_install() -> CommandResult<HelperStatus> {
-    system::install()?;
+pub fn helper_install(app: tauri::AppHandle) -> CommandResult<HelperStatus> {
+    let approvals = super::cartridge::with_store(&app, |store| {
+        Ok(crate::cartridge::privileged::approvals(store))
+    })?;
+    install(&approvals)
+}
+
+pub fn install(approvals: &cabinet_helper::approvals::Approvals) -> CommandResult<HelperStatus> {
+    system::install(approvals)?;
     Ok(system::status())
 }
 

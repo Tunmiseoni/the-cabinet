@@ -229,6 +229,14 @@ pub fn uninstall(
             format!("{cartridge} stays installed because its certificate authority could not be removed: {err}")
         })?;
     }
+    let wine = super::bottle::system();
+    super::bottle::release(
+        wine.as_ref().map(|wine| wine as &dyn super::bottle::Wine),
+        &store.data_dir(cartridge),
+    )
+    .map_err(|err| {
+        format!("{cartridge} stays installed because its certificate authority could not be removed from the bottle: {err}")
+    })?;
     let entry = store.entry(cartridge)?.clone();
     let mut problems = Vec::new();
     let mut privileged = entry.approved_capabilities.is_some();
