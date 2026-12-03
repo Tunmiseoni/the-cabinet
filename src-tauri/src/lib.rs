@@ -75,14 +75,12 @@ pub fn run() {
     let log_plugin = tauri_plugin_log::Builder::new()
         .level(log::LevelFilter::Debug)
         .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseUtc)
-        .target(tauri_plugin_log::Target::new(
-            tauri_plugin_log::TargetKind::Stdout,
-        ))
-        .target(tauri_plugin_log::Target::new(
-            tauri_plugin_log::TargetKind::LogDir {
+        .targets([
+            tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
+            tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
                 file_name: Some(logging::APP_LOG_FILE.to_string()),
-            },
-        ))
+            }),
+        ])
         .max_file_size(logging::MAX_LOG_BYTES)
         .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(
             logging::KEEP_LOG_FILES,
