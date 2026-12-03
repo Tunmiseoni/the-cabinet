@@ -727,7 +727,7 @@ fn guided() -> ExitCode {
     let installed = report
         .outcome(
             "the helper installs",
-            helper::helper_install().map_err(|err| err.to_string()),
+            helper::install(&Default::default()).map_err(|err| err.to_string()),
         )
         .is_some();
     let status = helper::helper_status();

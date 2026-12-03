@@ -327,7 +327,11 @@ pub fn helper_install(app: tauri::AppHandle) -> CommandResult<HelperStatus> {
     let approvals = super::cartridge::with_store(&app, |store| {
         Ok(crate::cartridge::privileged::approvals(store))
     })?;
-    system::install(&approvals)?;
+    install(&approvals)
+}
+
+pub fn install(approvals: &cabinet_helper::approvals::Approvals) -> CommandResult<HelperStatus> {
+    system::install(approvals)?;
     Ok(system::status())
 }
 
