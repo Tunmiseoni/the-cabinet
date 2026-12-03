@@ -2,7 +2,7 @@ pub use cabinet_cartridge::manifest::{Port, Proto};
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 pub const LABEL: &str = "com.the-cabinet.helper";
 pub const MAX_LINE: usize = 64 * 1024;
 

@@ -307,16 +307,24 @@ const INSTALL_PROMPT: &str = "The Cabinet wants to install its helper, which mak
 
 fn install_prompt(approvals: &cabinet_helper::approvals::Approvals) -> String {
     let mut prompt = INSTALL_PROMPT.to_string();
-    if !approvals.names.is_empty() {
+    for owned in &approvals.owners {
+        let (publisher, id) = owned.owner.split_once('/').unwrap_or(("", &owned.owner));
+        let mut allows = Vec::new();
+        if !owned.names.is_empty() {
+            allows.push(format!(
+                "point these names at a friend's machine during a session: {}",
+                owned.names.join(", ")
+            ));
+        }
+        if !owned.programs.is_empty() {
+            allows.push(format!(
+                "let players on your tailnet reach these programs during a session: {}",
+                owned.programs.join(", ")
+            ));
+        }
         prompt.push_str(&format!(
-            " It may point these names at a friend's machine during a session: {}.",
-            approvals.names.join(", ")
-        ));
-    }
-    if !approvals.programs.is_empty() {
-        prompt.push_str(&format!(
-            " It may let players on your tailnet reach these programs during a session: {}.",
-            approvals.programs.join(", ")
+            " For the cartridge {id} (publisher key {publisher}) it may {}.",
+            allows.join("; and ")
         ));
     }
     prompt

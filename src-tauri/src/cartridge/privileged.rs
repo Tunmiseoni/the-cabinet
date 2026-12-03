@@ -342,16 +342,13 @@ pub fn approvals(store: &super::store::Store) -> cabinet_helper::approvals::Appr
                     .flat_map(|ca| ca.permitted_names.clone()),
             );
         }
+        let owner = owner(cartridge);
         for name in names {
-            if !approvals.names.contains(&name) {
-                approvals.names.push(name);
-            }
+            approvals.approve_name(&owner, &name);
         }
         if !cfg!(target_os = "macos") {
             for program in prepared.game_programs() {
-                if !approvals.programs.contains(&program) {
-                    approvals.programs.push(program);
-                }
+                approvals.approve_program(&owner, &program);
             }
         }
     }

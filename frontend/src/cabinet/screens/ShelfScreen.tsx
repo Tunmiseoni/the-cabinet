@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react";
 import { setConfig } from "@/lib/api";
-import {
-  cartridgeHost,
-  cartridgeJoin,
-  shelfAcceptUpdate,
-} from "../api";
+import { cartridgeHost, shelfAcceptUpdate } from "../api";
 import { useControls, type Control } from "../controls";
 import { useScene, type Kit } from "../kit";
+import { joinRoom } from "../join";
 import { HOUSE } from "../look";
 import { missing, roomFor, type Card } from "../model";
 import { Seal, Spines, useTextIn } from "../parts";
@@ -88,14 +85,9 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
     A = {
       label: "Join room",
       run: () =>
-        void kit.run(async () => {
-          data.session.mutate(
-            await cartridgeJoin(open.peer.host, open.peer.port),
-          );
-          sfx.coin();
-          kit.go("room");
-          kit.toast(`Joined the room on ${open.peer.name}.`);
-        }),
+        void kit.run(() =>
+          joinRoom(kit, open.peer.host, open.peer.port, open.peer.name),
+        ),
     };
   } else if (!live) {
     A = { label: "Host a room", run: () => void host(false) };

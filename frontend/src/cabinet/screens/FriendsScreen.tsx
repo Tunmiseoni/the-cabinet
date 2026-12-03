@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { cartridgeJoin, shelfFetch, shelfStage } from "../api";
+import { shelfFetch, shelfStage } from "../api";
 import { useControls, type Control } from "../controls";
 import { useScene, type Kit } from "../kit";
+import { joinRoom } from "../join";
 import { HOUSE } from "../look";
 import { friendShelf, type Card } from "../model";
 import { Seal, Spines, useTextIn } from "../parts";
@@ -109,14 +110,9 @@ export function FriendsScreen({ kit }: { kit: Kit }) {
       ? {
           label: "Join their room",
           run: () =>
-            void kit.run(async () => {
-              data.session.mutate(
-                await cartridgeJoin(friend.peer.host, friend.peer.port),
-              );
-              sfx.coin();
-              kit.go("room");
-              kit.toast(`Joined the room on ${friend.peer.name}.`);
-            }),
+            void kit.run(() =>
+              joinRoom(kit, friend.peer.host, friend.peer.port, friend.peer.name),
+            ),
         }
       : null;
 

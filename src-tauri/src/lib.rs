@@ -172,6 +172,7 @@ pub fn run() {
             commands::cartridge::cartridge_trust_ca,
             commands::cartridge::cartridge_host,
             commands::cartridge::cartridge_join,
+            commands::cartridge::room_review,
             commands::cartridge::cartridge_start,
             commands::cartridge::cartridge_action,
             commands::cartridge::cartridge_stop,

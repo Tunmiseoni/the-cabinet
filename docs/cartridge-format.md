@@ -223,10 +223,12 @@ programs = ["${setting:game_dir}/Binaries/Win64/Game.exe"]  # other programs (th
   (`hosts`) and trusts certificate authorities for (`trust_ca`, Linux) only its test name
   `cabinet-test.invalid` plus the names approved when it was installed, and it allows a firewall
   `programs` entry only when that exact program was approved too. Installing the helper (one
-  administrator prompt, which lists them) approves the names and programs of every granted
-  cartridge from a trusted publisher; a cartridge granted later needs the helper installed again.
-  Any program running as the user can talk to the helper, so the list cannot be widened without
-  the administrator.
+  administrator prompt, which lists them per cartridge) approves the names and programs of every
+  granted cartridge from a trusted publisher; a cartridge granted later needs the helper installed
+  again. **Approvals belong to the cartridge (publisher + id) that declared them:** a name or
+  program approved for one cartridge is refused to every other, so another cartridge cannot borrow
+  a game's server names. Any program running as the user can talk to the helper, so the list
+  cannot be widened without the administrator.
 - `firewall.programs` are paths that start with a setting (the game's own executable). Each gets a
   session rule for any port from tailnet addresses (`100.64.0.0/10`) only. On macOS they are left
   to the system's own prompt (the game runs under CrossOver's wine, not as this program); on
@@ -287,7 +289,9 @@ Rules:
    It waits for approval only if its `capabilities` differ from `approved_capabilities`. Unsigned or
    unknown-publisher cartridges never update by themselves.
 2. **Rooms pin the version.** A room advertises `publisher + id + digest`; joining uses exactly that
-   build, fetched from the host if missing, even if older.
+   build, fetched from the host if missing, even if older. Only a trusted publisher's build is
+   fetched and installed by joining; an unsigned or unknown-publisher build opens the add screen
+   first (who signed it, what it can do), since installing it means running its programs.
 3. **Retention.** Keep `active`, the previous version, `pinned`, and any version a room used in the
    last 30 days.
 4. **One version = one build.** A second digest under an already-seen `(id, version)` from the same

@@ -65,10 +65,10 @@ impl log::Log for StderrLog {
 
 #[cfg(not(windows))]
 const USAGE: &str =
-    "usage: cabinet-helper daemon --uid <uid> | install --uid <uid> [--approve-name <name>]... [--approve-program <path>]... | uninstall | version";
+    "usage: cabinet-helper daemon --uid <uid> | install --uid <uid> [--approve-for <publisher/id> [--approve-name <name>]... [--approve-program <path>]...]... | uninstall | version";
 #[cfg(windows)]
 const USAGE: &str =
-    "usage: cabinet-helper daemon --sid <sid> | install --sid <sid> [--approve-name <name>]... [--approve-program <path>]... | uninstall | version";
+    "usage: cabinet-helper daemon --sid <sid> | install --sid <sid> [--approve-for <publisher/id> [--approve-name <name>]... [--approve-program <path>]...]... | uninstall | version";
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn dispatch(args: &[&str]) -> Result<(), String> {

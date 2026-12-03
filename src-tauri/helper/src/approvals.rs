@@ -1,14 +1,25 @@
-use crate::menu::{is_dns_name, MAX_HOSTS_NAMES, MAX_PROGRAM_PATH};
+use crate::menu::{is_dns_name, is_owner, MAX_HOSTS_NAMES, MAX_PROGRAM_PATH};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const FILE: &str = "approved.json";
 pub const MAX_PROGRAMS: usize = 16;
+pub const MAX_OWNERS: usize = 32;
+pub const OWNER_FLAG: &str = "--approve-for";
 pub const NAME_FLAG: &str = "--approve-name";
 pub const PROGRAM_FLAG: &str = "--approve-program";
 
+/// What an administrator approved, per cartridge (`publisher/id`): a name or program approved for
+/// one cartridge is refused to every other.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Approvals {
+    #[serde(default)]
+    pub owners: Vec<Owned>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owned {
+    pub owner: String,
     #[serde(default)]
     pub names: Vec<String>,
     #[serde(default)]
@@ -25,6 +36,8 @@ pub fn is_absolute_program(program: &str) -> bool {
 }
 
 impl Approvals {
+    /// `--approve-for <publisher/id>` starts a cartridge's approvals; the `--approve-name` and
+    /// `--approve-program` flags after it belong to that cartridge.
     pub fn parse(args: &[&str]) -> Result<Self, String> {
         let mut approvals = Self::default();
         let mut rest = args.iter();
@@ -33,42 +46,109 @@ impl Approvals {
                 .next()
                 .ok_or_else(|| format!("{flag} needs a value"))?
                 .to_string();
+            if *flag == OWNER_FLAG {
+                if !is_owner(&value) {
+                    return Err(format!("\"{value}\" is not a publisher/id pair"));
+                }
+                approvals.owned(&value);
+                continue;
+            }
+            let owned = approvals
+                .owners
+                .last_mut()
+                .ok_or_else(|| format!("{flag} must follow {OWNER_FLAG} <publisher/id>"))?;
             match *flag {
                 NAME_FLAG => {
                     if !is_dns_name(&value) {
                         return Err(format!("\"{value}\" is not a lowercase DNS name"));
                     }
-                    if !approvals.names.contains(&value) {
-                        approvals.names.push(value);
+                    if !owned.names.contains(&value) {
+                        owned.names.push(value);
                     }
                 }
                 PROGRAM_FLAG => {
                     if !is_absolute_program(&value) {
                         return Err(format!("\"{value}\" is not an absolute program path"));
                     }
-                    if !approvals.programs.contains(&value) {
-                        approvals.programs.push(value);
+                    if !owned.programs.contains(&value) {
+                        owned.programs.push(value);
                     }
                 }
                 other => return Err(format!("\"{other}\" is not an install option")),
             }
         }
-        if approvals.names.len() > MAX_HOSTS_NAMES {
-            return Err(format!("at most {MAX_HOSTS_NAMES} names can be approved"));
+        if approvals.owners.len() > MAX_OWNERS {
+            return Err(format!("at most {MAX_OWNERS} cartridges can be approved"));
         }
-        if approvals.programs.len() > MAX_PROGRAMS {
-            return Err(format!("at most {MAX_PROGRAMS} programs can be approved"));
+        for owned in &approvals.owners {
+            if owned.names.len() > MAX_HOSTS_NAMES {
+                return Err(format!(
+                    "at most {MAX_HOSTS_NAMES} names can be approved for {}",
+                    owned.owner
+                ));
+            }
+            if owned.programs.len() > MAX_PROGRAMS {
+                return Err(format!(
+                    "at most {MAX_PROGRAMS} programs can be approved for {}",
+                    owned.owner
+                ));
+            }
         }
+        approvals.owners.retain(|owned| !owned.is_empty());
         Ok(approvals)
     }
 
+    /// Moves `owner` to the end (creating it if new), so the flags that follow add to it.
+    fn owned(&mut self, owner: &str) -> &mut Owned {
+        let owned = match self.owners.iter().position(|owned| owned.owner == owner) {
+            Some(index) => self.owners.remove(index),
+            None => Owned {
+                owner: owner.to_string(),
+                ..Owned::default()
+            },
+        };
+        self.owners.push(owned);
+        self.owners.last_mut().expect("just pushed")
+    }
+
+    pub fn approve_name(&mut self, owner: &str, name: &str) {
+        let owned = self.owned(owner);
+        if !owned.names.iter().any(|held| held == name) {
+            owned.names.push(name.to_string());
+        }
+    }
+
+    pub fn approve_program(&mut self, owner: &str, program: &str) {
+        let owned = self.owned(owner);
+        if !owned.programs.iter().any(|held| held == program) {
+            owned.programs.push(program.to_string());
+        }
+    }
+
+    pub fn names(&self, owner: &str) -> &[String] {
+        self.get(owner).map_or(&[], |owned| &owned.names)
+    }
+
+    pub fn programs(&self, owner: &str) -> &[String] {
+        self.get(owner).map_or(&[], |owned| &owned.programs)
+    }
+
+    fn get(&self, owner: &str) -> Option<&Owned> {
+        self.owners.iter().find(|owned| owned.owner == owner)
+    }
+
     pub fn args(&self) -> Vec<String> {
-        let names = self.names.iter().map(|name| (NAME_FLAG, name));
-        let programs = self.programs.iter().map(|program| (PROGRAM_FLAG, program));
-        names
-            .chain(programs)
-            .flat_map(|(flag, value)| [flag.to_string(), value.clone()])
-            .collect()
+        let mut args = Vec::new();
+        for owned in self.owners.iter().filter(|owned| !owned.is_empty()) {
+            args.extend([OWNER_FLAG.to_string(), owned.owner.clone()]);
+            for name in &owned.names {
+                args.extend([NAME_FLAG.to_string(), name.clone()]);
+            }
+            for program in &owned.programs {
+                args.extend([PROGRAM_FLAG.to_string(), program.clone()]);
+            }
+        }
+        args
     }
 
     pub fn load(state_dir: &Path) -> Self {
@@ -105,6 +185,12 @@ impl Approvals {
     }
 
     pub fn is_empty(&self) -> bool {
+        self.owners.iter().all(Owned::is_empty)
+    }
+}
+
+impl Owned {
+    pub fn is_empty(&self) -> bool {
         self.names.is_empty() && self.programs.is_empty()
     }
 }
@@ -113,19 +199,33 @@ impl Approvals {
 mod tests {
     use super::*;
 
+    const SFV: &str = "0123456789abcdef/sfv";
+    const OTHER: &str = "fedcba9876543210/other";
+
     #[test]
-    fn parses_names_and_programs_and_round_trips_through_args() {
+    fn parses_names_and_programs_per_cartridge_and_round_trips_through_args() {
         let approvals = Approvals::parse(&[
+            OWNER_FLAG,
+            SFV,
             NAME_FLAG,
             "api.example-game.net",
             PROGRAM_FLAG,
             "/games/example/game.exe",
+            OWNER_FLAG,
+            OTHER,
+            NAME_FLAG,
+            "other.example.net",
+            OWNER_FLAG,
+            SFV,
             NAME_FLAG,
             "api.example-game.net",
         ])
         .unwrap();
-        assert_eq!(approvals.names, ["api.example-game.net"]);
-        assert_eq!(approvals.programs, ["/games/example/game.exe"]);
+        assert_eq!(approvals.names(SFV), ["api.example-game.net"]);
+        assert_eq!(approvals.programs(SFV), ["/games/example/game.exe"]);
+        assert_eq!(approvals.names(OTHER), ["other.example.net"]);
+        assert!(approvals.programs(OTHER).is_empty());
+        assert!(approvals.names("0123456789abcdef/else").is_empty());
         let args = approvals.args();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         assert_eq!(Approvals::parse(&args).unwrap(), approvals);
@@ -134,28 +234,44 @@ mod tests {
     #[test]
     fn refuses_bad_values() {
         for args in [
-            &[NAME_FLAG][..],
-            &[NAME_FLAG, "Not A Name"],
-            &[NAME_FLAG, "localhost"],
-            &[PROGRAM_FLAG, "relative/game.exe"],
-            &[PROGRAM_FLAG, "/games/\"quoted\".exe"],
-            &["--approve-everything", "yes"],
+            &[NAME_FLAG, "api.example-game.net"][..],
+            &[OWNER_FLAG][..],
+            &[OWNER_FLAG, "no-slash"],
+            &[OWNER_FLAG, "Upper/case"],
+            &[OWNER_FLAG, SFV, NAME_FLAG],
+            &[OWNER_FLAG, SFV, NAME_FLAG, "Not A Name"],
+            &[OWNER_FLAG, SFV, NAME_FLAG, "localhost"],
+            &[OWNER_FLAG, SFV, PROGRAM_FLAG, "relative/game.exe"],
+            &[OWNER_FLAG, SFV, PROGRAM_FLAG, "/games/\"quoted\".exe"],
+            &[OWNER_FLAG, SFV, "--approve-everything", "yes"],
         ] {
             assert!(Approvals::parse(args).is_err(), "{args:?}");
         }
     }
 
     #[test]
-    fn a_missing_or_broken_file_approves_nothing() {
+    fn a_cartridge_with_nothing_approved_is_dropped() {
+        let approvals = Approvals::parse(&[OWNER_FLAG, SFV]).unwrap();
+        assert!(approvals.is_empty());
+        assert!(approvals.args().is_empty());
+    }
+
+    #[test]
+    fn a_missing_broken_or_flat_file_approves_nothing() {
         let dir = std::env::temp_dir().join(format!("approvals-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(Approvals::load(&dir).is_empty());
-        std::fs::write(dir.join(FILE), "{\"names\": [\"Bad Name\"]}").unwrap();
+        std::fs::write(
+            dir.join(FILE),
+            "{\"owners\": [{\"owner\": \"0123456789abcdef/sfv\", \"names\": [\"Bad Name\"]}]}",
+        )
+        .unwrap();
         assert!(Approvals::load(&dir).is_empty());
-        let good = Approvals {
-            names: vec!["api.example-game.net".to_string()],
-            programs: Vec::new(),
-        };
+        std::fs::write(dir.join(FILE), "{\"names\": [\"api.example-game.net\"]}").unwrap();
+        assert!(Approvals::load(&dir).is_empty());
+        let mut good = Approvals::default();
+        good.approve_name(SFV, "api.example-game.net");
+        good.approve_program(SFV, "/games/example/game.exe");
         std::fs::write(dir.join(FILE), good.encode()).unwrap();
         assert_eq!(Approvals::load(&dir), good);
         std::fs::remove_dir_all(&dir).unwrap();

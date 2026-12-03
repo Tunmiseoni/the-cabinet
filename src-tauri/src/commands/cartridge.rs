@@ -3,6 +3,7 @@ use crate::cartridge::catrust;
 use crate::cartridge::install::{self, Installer};
 use crate::cartridge::privileged;
 use crate::cartridge::registry::{CartridgeRef, Entry};
+use crate::cartridge::room::RoomClient;
 use crate::cartridge::runtime::{HostOptions, JoinOptions, Me, Prepared, Session, SessionView};
 use crate::cartridge::shelf::Peer;
 use crate::cartridge::store::{Installed, Store};
@@ -486,6 +487,42 @@ pub fn cartridge_host(
     Ok(install_session(&app, session))
 }
 
+/// Before joining: `None` when the room's build is held or signed by a trusted publisher (joining
+/// fetches it), otherwise that build staged for the add screen, so nothing from an unknown or
+/// unsigned publisher runs before the player has looked at it.
+#[tauri::command(async)]
+pub fn room_review(
+    app: AppHandle,
+    host: String,
+    port: Option<u16>,
+    loopback: Option<bool>,
+) -> CommandResult<Option<super::shelf::Staged>> {
+    let port = port.unwrap_or(local(&app, loopback.unwrap_or(false))?.port);
+    let client = RoomClient::new(&host, port);
+    client.hello()?;
+    let room = client.room(None)?.cartridge;
+    let cartridge = CartridgeRef {
+        publisher: room.publisher.clone(),
+        id: room.id.clone(),
+    };
+    let ready = with_store(&app, |store| {
+        let registry = store.registry();
+        Ok(registry
+            .entry(&cartridge)
+            .is_some_and(|entry| entry.held(&room.digest).is_some())
+            || registry.trusted(&room.publisher).is_some())
+    })?;
+    if ready {
+        return Ok(None);
+    }
+    let holder = Peer {
+        name: "the host".to_string(),
+        host,
+        port,
+    };
+    Ok(Some(super::shelf::stage(&app, &[holder], &room.digest)?))
+}
+
 #[tauri::command(async)]
 pub fn cartridge_join(
     app: AppHandle,
@@ -520,13 +557,7 @@ pub fn cartridge_join(
             })?;
             if !held {
                 log::info!("fetching the room's build of {cartridge} from the host");
-                super::shelf::fetch_and_install(
-                    &prepare_app,
-                    &[holder],
-                    &room.digest,
-                    None,
-                    &Approval::default(),
-                )?;
+                super::shelf::fetch_trusted_and_install(&prepare_app, &[holder], &room.digest)?;
             }
             with_store(&prepare_app, |store| {
                 Prepared::from_store(store, &cartridge, Some(&room.digest), platform)

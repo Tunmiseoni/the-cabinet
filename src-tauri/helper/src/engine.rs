@@ -111,13 +111,13 @@ impl Engine {
     }
 
     pub fn apply(&mut self, owner: &str, scope: Scope, change: Change) -> Result<Entry, String> {
-        menu::check(owner, scope, &change, &self.approvals.names)?;
+        menu::check(owner, scope, &change, self.approvals.names(owner))?;
         let mut act = false;
         let change = match change {
             Change::Firewall { program, ports, .. } if self.rule_firewall().is_some() => {
                 let (programs, _) = self.rule_firewall().expect("checked above");
                 Change::Firewall {
-                    program: programs.resolve_approved(&program, &self.approvals.programs)?,
+                    program: programs.resolve_approved(&program, self.approvals.programs(owner))?,
                     ports,
                     keep: false,
                     opened: Vec::new(),
@@ -125,7 +125,8 @@ impl Engine {
             }
             Change::Firewall { program, ports, .. } if self.port_firewall().is_some() => {
                 let (programs, firewall) = self.port_firewall().expect("checked above");
-                let program = programs.resolve_approved(&program, &self.approvals.programs)?;
+                let program =
+                    programs.resolve_approved(&program, self.approvals.programs(owner))?;
                 let mut opened = Vec::new();
                 if firewall.enabled()? {
                     for port in &ports {
@@ -146,7 +147,8 @@ impl Engine {
             }
             Change::Firewall { program, ports, .. } => {
                 let (programs, firewall) = self.firewall()?;
-                let program = programs.resolve_approved(&program, &self.approvals.programs)?;
+                let program =
+                    programs.resolve_approved(&program, self.approvals.programs(owner))?;
                 let held = self.held(|change| match change {
                     Change::Firewall {
                         program: held,
@@ -854,6 +856,26 @@ pub(crate) mod tests {
         assert_eq!(scratch.hosts_text(), BASE);
         assert!(engine.entries().is_empty());
         engine.undo(&entry.id).unwrap();
+    }
+
+    #[test]
+    fn an_approved_name_belongs_to_its_cartridge_only() {
+        let scratch = Scratch::new("owned");
+        let mut approvals = Approvals::default();
+        approvals.approve_name(OWNER, "api.approved-game.net");
+        let mut engine = scratch.engine().with_approvals(approvals);
+        let redirect = || Change::Hosts {
+            names: vec!["api.approved-game.net".to_string()],
+            target: Ipv4Addr::new(100, 64, 0, 2),
+        };
+        let err = engine
+            .apply("fedcba9876543210/other", Scope::Session, redirect())
+            .unwrap_err();
+        assert!(err.contains("not approved"), "{err}");
+        engine.apply(OWNER, Scope::Session, redirect()).unwrap();
+        assert!(scratch
+            .hosts_text()
+            .contains("100.64.0.2 api.approved-game.net\n"));
     }
 
     #[test]
