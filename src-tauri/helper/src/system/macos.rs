@@ -1,4 +1,5 @@
 use super::{home, place, require_root};
+use crate::approvals::{self, Approvals};
 use crate::engine::Engine;
 use crate::firewall::{Programs, SocketFilter};
 use crate::protocol::LABEL;
@@ -100,6 +101,7 @@ pub fn daemon(uid: u32) -> Result<(), String> {
         state_dir: STATE_DIR.into(),
         hosts: HOSTS.into(),
         user: Some(uid),
+        approvals: Approvals::load(Path::new(STATE_DIR)),
         flush: true,
         programs: programs(uid),
         anchors: None,
@@ -109,7 +111,7 @@ pub fn daemon(uid: u32) -> Result<(), String> {
     Ok(())
 }
 
-pub fn install(uid: u32) -> Result<(), String> {
+pub fn install(uid: u32, approved: &Approvals) -> Result<(), String> {
     require_root()?;
     let source = std::env::current_exe().map_err(|err| format!("cannot find myself: {err}"))?;
     let binary =
@@ -118,6 +120,7 @@ pub fn install(uid: u32) -> Result<(), String> {
         .map_err(|err| format!("cannot create {TOOLS_DIR}: {err}"))?;
     let _ = launchctl(&["bootout", &service()]);
     place(Path::new(INSTALLED), &binary, 0o755)?;
+    write_approvals(approved)?;
     place(Path::new(PLIST), plist(uid).as_bytes(), 0o644)?;
     let mut attempt = 0;
     loop {
@@ -130,6 +133,20 @@ pub fn install(uid: u32) -> Result<(), String> {
             }
         }
     }
+}
+
+fn write_approvals(approved: &Approvals) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(STATE_DIR)
+        .map_err(|err| format!("cannot create {STATE_DIR}: {err}"))?;
+    place(
+        &Path::new(STATE_DIR).join(approvals::FILE),
+        approved.encode().as_bytes(),
+        0o600,
+    )
 }
 
 pub fn uninstall() -> Result<(), String> {

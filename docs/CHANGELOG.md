@@ -4,6 +4,12 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
+## 2.1.0 — unreleased
+
+- Cartridges can now ask for a few more system changes, for games that go online through a friend's machine: pointing a game's server names at the room host, trusting a certificate inside a CrossOver bottle on the Mac, and letting the game itself through the Windows firewall for players on your tailnet.
+- The helper now only makes those changes for names and programs an administrator approved. When a cartridge needs them, The Cabinet asks to install the helper again, and the administrator prompt lists exactly what it will allow.
+- **Installing this version asks you to install the helper again** (one administrator prompt).
+
 ## 2.0.1 — 2026-12-02
 
 - The versus room screen has been redrawn as an arcade attract-mode screen. Player names appear as neon signs, the score is a big pixel counter, and "Waiting for X to coin in" blinks at the bottom.

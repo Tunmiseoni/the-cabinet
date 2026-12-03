@@ -339,6 +339,7 @@ fn session(report: &mut Report, address: &str) {
         "127.0.0.1",
         std::slice::from_ref(&program),
         Some(&program),
+        &[],
     ) {
         Ok(changes) => changes,
         Err(err) => {

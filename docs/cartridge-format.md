@@ -11,8 +11,8 @@ protocol types; it has no Tauri dependency, so a cartridge repository can depend
 commit. Two public cartridges exist: the test cartridge in [`cartridges/test/`](../cartridges/test/)
 and the SF3 cartridge (`Tunmiseoni/the-cabinet-sf3-cartridge`).
 
-State at 2.0: everything below is implemented except the `wasm` program kind (reserved) and the
-`bottle` trust store (a cartridge that declares it is blocked).
+State at 2.1: everything below is implemented except the `wasm` program kind (reserved). The
+`bottle` trust store works on macOS (CrossOver) only.
 
 ## 1. The file
 
@@ -207,18 +207,34 @@ scope  = "session"                     # applied on session start, removed on st
 asset           = "ca-cert"
 permitted_names = ["example-game.net"] # must equal the cert's name constraints; public suffixes rejected
 scope           = "install"
-stores          = ["system"]           # "bottle" is reserved (needs bottle_setting); not built yet
+stores          = ["system", "bottle"] # "bottle" needs bottle_setting
+bottle_setting  = "bottle"             # a dir setting: the CrossOver bottle the game runs in
 
 [capabilities.firewall]
-scope   = "session"
-inbound = [{ proto = "tcp", port = 55435 }]
+scope    = "session"
+inbound  = [{ proto = "tcp", port = 55435 }]               # the cartridge's own programs, these ports
+programs = ["${setting:game_dir}/Binaries/Win64/Game.exe"]  # other programs (the game): any port
 ```
 
 - `trust_ca` accepts only a root certificate whose critical name constraints permit exactly the
   declared DNS names and exclude every IP address; this is checked at pack, at install and before
   trusting.
-- Until each one is proven on a platform, `hosts` and `trust_ca` are limited to the name
-  `cabinet-test.invalid`.
+- **Names and outside programs are approved by an administrator.** The helper redirects
+  (`hosts`) and trusts certificate authorities for (`trust_ca`, Linux) only its test name
+  `cabinet-test.invalid` plus the names approved when it was installed, and it allows a firewall
+  `programs` entry only when that exact program was approved too. Installing the helper (one
+  administrator prompt, which lists them) approves the names and programs of every granted
+  cartridge from a trusted publisher; a cartridge granted later needs the helper installed again.
+  Any program running as the user can talk to the helper, so the list cannot be widened without
+  the administrator.
+- `firewall.programs` are paths that start with a setting (the game's own executable). Each gets a
+  session rule for any port from tailnet addresses (`100.64.0.0/10`) only. On macOS they are left
+  to the system's own prompt (the game runs under CrossOver's wine, not as this program); on
+  Linux they are not applied yet. `inbound` may be empty when `programs` is set.
+- The `bottle` store (macOS) adds the certificate to the CrossOver bottle named by
+  `bottle_setting`, as the user, with CrossOver's own `wine reg` (the bottle's
+  `HKLM\Software\Microsoft\SystemCertificates\Root`), before each session; it is removed at
+  uninstall. On Windows the `system` store is used and `bottle` is ignored.
 - How each capability is applied per OS (the Application Firewall on macOS, `ufw`/`firewalld` on
   Linux, `netsh` rules on Windows, and so on) is described in [`AGENTS.md`](../AGENTS.md).
 - There are no unprivileged declarations (`listen`, `connect`): native programs can't be held to

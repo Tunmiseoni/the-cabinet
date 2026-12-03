@@ -47,7 +47,17 @@ pub fn is_owner(owner: &str) -> bool {
     }
 }
 
-pub fn check(owner: &str, scope: Scope, change: &Change) -> Result<(), String> {
+pub fn allowed(name: &str, approved: &[String]) -> bool {
+    PROVEN_HOSTS.is_none_or(|proven| proven.contains(&name))
+        || approved.iter().any(|held| held == name)
+}
+
+pub fn check(
+    owner: &str,
+    scope: Scope,
+    change: &Change,
+    approved: &[String],
+) -> Result<(), String> {
     if !is_owner(owner) {
         return Err("the owner is not a publisher/id pair".to_string());
     }
@@ -69,9 +79,9 @@ pub fn check(owner: &str, scope: Scope, change: &Change) -> Result<(), String> {
                 if names[..index].contains(name) {
                     return Err(format!("\"{name}\" is listed twice"));
                 }
-                if PROVEN_HOSTS.is_some_and(|allowed| !allowed.contains(&name.as_str())) {
+                if !allowed(name, approved) {
                     return Err(format!(
-                        "\"{name}\" is not allowed yet: this helper only redirects its test name"
+                        "\"{name}\" is not approved: install the helper again to approve it"
                     ));
                 }
             }
@@ -143,9 +153,9 @@ pub fn check(owner: &str, scope: Scope, change: &Change) -> Result<(), String> {
                 if !is_dns_name(name) {
                     return Err(format!("\"{name}\" is not a lowercase DNS name"));
                 }
-                if PROVEN_HOSTS.is_some_and(|allowed| !allowed.contains(&name.as_str())) {
+                if !allowed(name, approved) {
                     return Err(format!(
-                        "\"{name}\" is not allowed yet: this helper only trusts authorities for its test name"
+                        "\"{name}\" is not approved: install the helper again to approve it"
                     ));
                 }
             }
@@ -196,6 +206,10 @@ mod tests {
 
     const OWNER: &str = "0123456789abcdef/test";
 
+    fn check(owner: &str, scope: Scope, change: &Change) -> Result<(), String> {
+        super::check(owner, scope, change, &[])
+    }
+
     #[test]
     fn accepts_the_test_name_on_loopback_and_the_tailnet() {
         for target in ["127.0.0.1", "100.64.0.1", "100.64.0.3"] {
@@ -240,7 +254,40 @@ mod tests {
             &hosts(&["api.example-game.net"], "127.0.0.1"),
         )
         .unwrap_err();
-        assert!(err.contains("not allowed yet"), "{err}");
+        assert!(err.contains("not approved"), "{err}");
+    }
+
+    #[test]
+    fn accepts_approved_names_only() {
+        let approved = ["api.example-game.net".to_string()];
+        super::check(
+            OWNER,
+            Scope::Session,
+            &hosts(
+                &["api.example-game.net", "cabinet-test.invalid"],
+                "100.64.0.2",
+            ),
+            &approved,
+        )
+        .unwrap();
+        super::check(
+            OWNER,
+            Scope::Install,
+            &trust(&["api.example-game.net"], ""),
+            &approved,
+        )
+        .unwrap();
+        let err = super::check(
+            OWNER,
+            Scope::Session,
+            &hosts(
+                &["api.example-game.net", "other.example-game.net"],
+                "127.0.0.1",
+            ),
+            &approved,
+        )
+        .unwrap_err();
+        assert!(err.contains("other.example-game.net"), "{err}");
     }
 
     #[test]
@@ -366,7 +413,7 @@ mod tests {
         .is_err());
         assert!(check(OWNER, Scope::Install, &trust(&[], "")).is_err());
         let err = check(OWNER, Scope::Install, &trust(&["example-game.net"], "")).unwrap_err();
-        assert!(err.contains("not allowed yet"), "{err}");
+        assert!(err.contains("not approved"), "{err}");
         let der = Change::TrustCa {
             certificate: "MIIB".to_string(),
             names: vec!["cabinet-test.invalid".to_string()],

@@ -182,6 +182,7 @@ mod tests {
             flush: false,
             programs: None,
             anchors: None,
+            approvals: Default::default(),
         })
         .unwrap();
         std::thread::spawn(move || server.run());
@@ -337,6 +338,7 @@ mod tests {
             flush: false,
             programs: None,
             anchors: None,
+            approvals: Default::default(),
         });
         assert!(squatter.is_err());
         let me = std::process::id();

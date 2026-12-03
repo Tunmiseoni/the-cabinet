@@ -218,6 +218,28 @@ fn is_digest(name: &str) -> bool {
 }
 
 impl Programs {
+    pub fn resolve_approved(&self, program: &str, approved: &[String]) -> Result<String, String> {
+        let canonical = |path: &str| Path::new(path).canonicalize().ok();
+        let wanted = canonical(program);
+        let is_approved = wanted.as_ref().is_some_and(|wanted| {
+            approved
+                .iter()
+                .any(|held| canonical(held).as_ref() == Some(wanted))
+        });
+        match wanted {
+            Some(path) if is_approved => {
+                let refused = |why: &str| format!("\"{program}\" cannot be allowed: {why}");
+                let metadata =
+                    std::fs::symlink_metadata(program).map_err(|_| refused("it does not exist"))?;
+                if !metadata.is_file() {
+                    return Err(refused("it is not a regular file"));
+                }
+                path_text(&path).ok_or_else(|| refused("its path is not text"))
+            }
+            _ => self.resolve(program),
+        }
+    }
+
     pub fn resolve(&self, program: &str) -> Result<String, String> {
         let refused = |why: &str| format!("\"{program}\" cannot be allowed: {why}");
         let root = self
@@ -784,6 +806,39 @@ To                         Action      From
                 ("/usr/sbin/cupsd".to_string(), false),
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn approved_programs_resolve_outside_the_store() {
+        let scratch = crate::engine::tests::Scratch::new("approved");
+        let game = scratch.0.join("game.exe");
+        std::fs::write(&game, "x").unwrap();
+        std::fs::write(scratch.0.join("other.exe"), "x").unwrap();
+        std::os::unix::fs::symlink(&game, scratch.0.join("link.exe")).unwrap();
+        let programs = Programs {
+            firewall: Some(Box::new(FakeFirewall::default())),
+            port_firewall: None,
+            rule_firewall: None,
+            low_ports: None,
+            root: scratch.0.join("data"),
+            uid: None,
+        };
+        let text = |path: PathBuf| path.to_str().unwrap().to_string();
+        let approved = [text(game.clone()), text(scratch.0.join("link.exe"))];
+        let resolved = programs
+            .resolve_approved(&text(game.clone()), &approved)
+            .unwrap();
+        assert_eq!(Path::new(&resolved), game.canonicalize().unwrap());
+        for bad in ["other.exe", "link.exe", "missing.exe"] {
+            assert!(
+                programs
+                    .resolve_approved(&text(scratch.0.join(bad)), &approved)
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        assert!(programs.resolve_approved(&text(game), &[]).is_err());
     }
 
     #[cfg(unix)]

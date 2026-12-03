@@ -188,11 +188,13 @@ fn bind(user: &str) -> Result<Server, String> {
     let state_dir = state_dir()?;
     secure_dir(&state_dir)?;
     crate::log_to(&state_dir.join(LOG));
+    let approvals = crate::approvals::Approvals::load(&state_dir);
     Server::bind(Config {
         endpoint: PIPE.into(),
         state_dir,
         hosts: hosts()?,
         user: Some(user.to_string()),
+        approvals,
         flush: true,
         programs: Some(programs(user)),
         anchors: None,
@@ -379,7 +381,7 @@ fn configure(service: &Handle) -> Result<(), String> {
     Ok(())
 }
 
-pub fn install(user: &str) -> Result<(), String> {
+pub fn install(user: &str, approved: &crate::approvals::Approvals) -> Result<(), String> {
     win::check_sid(user)?;
     if win::profile(user).is_none() {
         return Err(format!(
@@ -400,6 +402,10 @@ pub fn install(user: &str) -> Result<(), String> {
     let program = installed()?;
     place(&program, &binary)?;
     secure_dir(&state_dir()?)?;
+    place(
+        &state_dir()?.join(crate::approvals::FILE),
+        approved.encode().as_bytes(),
+    )?;
     let command = win::wide(command_line(&program, user));
     let display = win::wide(DISPLAY_NAME);
     let service = match existing {
