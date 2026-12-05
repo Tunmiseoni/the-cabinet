@@ -4,12 +4,13 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
-## 2.1.0 — unreleased
+## 2.1.0 — 2026-12-05
 
 - Cartridges can now ask for a few more system changes, for games that go online through a friend's machine: pointing a game's server names at the room host, trusting a certificate inside a CrossOver bottle on the Mac, and letting the game itself through the Windows firewall for players on your tailnet.
 - The helper now only makes those changes for names and programs an administrator approved. When a cartridge needs them, The Cabinet asks to install the helper again, and the administrator prompt lists exactly what it will allow.
 - Each approval belongs to the cartridge that asked for it: names and programs approved for one game can't be used by another cartridge.
 - Joining a friend's room no longer installs a cartridge from a publisher you don't trust (or an unsigned one) by itself. You see who made it and what it can do first, add it, then join.
+- Fixed: copying a cartridge from a friend's shelf, or getting the room's version from the host, failed with "the host did not say how large the cartridge is". It works now, as long as the friend you copy from is on 2.1.0 too.
 - **Installing this version asks you to install the helper again** (one administrator prompt).
 
 ## 2.0.1 — 2026-12-02
