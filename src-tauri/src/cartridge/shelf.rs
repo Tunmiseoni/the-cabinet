@@ -165,7 +165,8 @@ fn serve_file(request: Request, mut file: File) -> std::io::Result<()> {
             file,
             Some(total as usize),
             None,
-        );
+        )
+        .with_chunked_threshold(usize::MAX);
         return request.respond(response);
     };
     if start >= total {
@@ -186,7 +187,8 @@ fn serve_file(request: Request, mut file: File) -> std::io::Result<()> {
         file,
         Some((total - start) as usize),
         None,
-    );
+    )
+    .with_chunked_threshold(usize::MAX);
     request.respond(response)
 }
 

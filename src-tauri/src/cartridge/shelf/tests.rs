@@ -79,8 +79,14 @@ fn machine(scratch: &Scratch, name: &str, rooms: BTreeSet<String>, wrap: Option<
 type Wrap = Box<dyn FnOnce(Handler) -> Handler>;
 
 fn big_cart(scratch: &Scratch, version: &str) -> PathBuf {
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
     let noise: Vec<u8> = (0..200_000u32)
-        .map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 32) as u8
+        })
         .collect();
     let noise: &'static [u8] = Box::leak(noise.into_boxed_slice());
     let files: &'static [(&'static str, &'static [u8])] =
