@@ -3,6 +3,8 @@
 #
 #   scripts/clean.sh          build artifacts (Rust target, Vite dist, generated schemas)
 #   scripts/clean.sh --deps   also remove installed dependencies (node_modules)
+#
+# Each cartridge checked out under cartridges/ that has its own scripts/clean.sh is cleaned too.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,3 +27,10 @@ if [ "$WITH_DEPS" = "1" ]; then
   rm -rf node_modules frontend/node_modules
   echo "removed node_modules, frontend/node_modules (run npm install to restore)"
 fi
+
+for script in cartridges/*/scripts/clean.sh; do
+  [ -f "$script" ] || continue
+  cartridge="$(dirname "$(dirname "$script")")"
+  echo "==> $cartridge"
+  bash "$script"
+done
