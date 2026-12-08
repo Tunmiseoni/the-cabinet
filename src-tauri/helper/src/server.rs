@@ -151,6 +151,9 @@ impl Shared {
             Request::Status {} => Ok(Response::Status {
                 entries: self.state().engine.entries().to_vec(),
             }),
+            Request::Approvals {} => Ok(Response::Approvals {
+                approvals: self.state().engine.approvals().clone(),
+            }),
         })
     }
 

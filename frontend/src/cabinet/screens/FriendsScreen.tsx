@@ -2,7 +2,7 @@ import { useState } from "react";
 import { shelfFetch, shelfStage } from "../api";
 import { useControls, type Control } from "../controls";
 import { useScene, type Kit } from "../kit";
-import { joinRoom } from "../join";
+import { helperFirst, joinRoom } from "../join";
 import { HOUSE } from "../look";
 import { friendShelf, type Card } from "../model";
 import { Seal, Spines, useTextIn } from "../parts";
@@ -105,8 +105,11 @@ export function FriendsScreen({ kit }: { kit: Kit }) {
     };
   }
 
-  const X: Control | null =
-    room && friend && !data.live
+  const helperNeeded =
+    room && friend && !data.live && owned ? helperFirst(kit, card.key) : null;
+  const X: Control | null = helperNeeded
+    ? helperNeeded
+    : room && friend && !data.live
       ? {
           label: "Join their room",
           run: () =>

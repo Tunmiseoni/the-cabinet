@@ -2,6 +2,7 @@ use super::catrust::CaState;
 use super::registry::CartridgeRef;
 use super::trust::{self, Grant};
 use cabinet_cartridge::manifest::{Capabilities, Scope as ManifestScope, Store as CaStore};
+use cabinet_helper::approvals::{Approvals, Owned};
 use cabinet_helper::protocol::Change;
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::sync::Arc;
@@ -15,6 +16,7 @@ pub trait Helper: Send + Sync {
     fn lease(&self) -> Result<Box<dyn Lease>, String>;
     fn forget(&self, owner: &str) -> Result<usize, String>;
     fn sweep(&self) -> Result<usize, String>;
+    fn missing(&self, needed: &Approvals) -> Result<Vec<Owned>, String>;
 }
 
 pub type SharedHelper = Arc<dyn Helper>;
@@ -256,8 +258,31 @@ impl Privileges {
         }
     }
 
+    fn approved_by(&self, helper: &SharedHelper) -> Result<(), String> {
+        let mut needed = Approvals::default();
+        add_needs(
+            &mut needed,
+            &self.owner,
+            &self.capabilities,
+            &self.game_programs,
+        );
+        if needed.is_empty() {
+            return Ok(());
+        }
+        let Some(missing) = helper.missing(&needed)?.into_iter().next() else {
+            return Ok(());
+        };
+        let items: Vec<String> = missing.names.into_iter().chain(missing.programs).collect();
+        Err(format!(
+            "{} needs The Cabinet's helper installed again, to approve {}. Open Settings → Helper and choose Reinstall.",
+            self.title,
+            items.join(", ")
+        ))
+    }
+
     pub fn check(&self) -> Result<(), String> {
         if let Route::Helper(helper) = self.route()? {
+            self.approved_by(helper)?;
             helper.lease()?;
         }
         Ok(())
@@ -283,6 +308,7 @@ impl Privileges {
                 return Ok(());
             }
         };
+        self.approved_by(helper)?;
         let changes = session_changes(
             &self.capabilities,
             service,
@@ -309,8 +335,37 @@ impl Privileges {
     }
 }
 
-pub fn approvals(store: &super::store::Store) -> cabinet_helper::approvals::Approvals {
-    let mut approvals = cabinet_helper::approvals::Approvals::default();
+fn add_needs(
+    approvals: &mut Approvals,
+    owner: &str,
+    capabilities: &Capabilities,
+    game_programs: &[String],
+) {
+    let mut names: Vec<String> = capabilities
+        .hosts
+        .iter()
+        .flat_map(|hosts| hosts.names.clone())
+        .collect();
+    if cfg!(target_os = "linux") {
+        names.extend(
+            capabilities
+                .trust_ca
+                .iter()
+                .flat_map(|ca| ca.permitted_names.clone()),
+        );
+    }
+    for name in names {
+        approvals.approve_name(owner, &name);
+    }
+    if !cfg!(target_os = "macos") {
+        for program in game_programs {
+            approvals.approve_program(owner, program);
+        }
+    }
+}
+
+pub fn approvals(store: &super::store::Store) -> Approvals {
+    let mut approvals = Approvals::default();
     let Some(platform) = cabinet_cartridge::platform::Platform::current() else {
         return approvals;
     };
@@ -328,31 +383,28 @@ pub fn approvals(store: &super::store::Store) -> cabinet_helper::approvals::Appr
         if prepared.grant != Grant::Granted {
             continue;
         }
-        let capabilities = &prepared.manifest.capabilities;
-        let mut names: Vec<String> = capabilities
-            .hosts
-            .iter()
-            .flat_map(|hosts| hosts.names.clone())
-            .collect();
-        if cfg!(target_os = "linux") {
-            names.extend(
-                capabilities
-                    .trust_ca
-                    .iter()
-                    .flat_map(|ca| ca.permitted_names.clone()),
-            );
-        }
-        let owner = owner(cartridge);
-        for name in names {
-            approvals.approve_name(&owner, &name);
-        }
-        if !cfg!(target_os = "macos") {
-            for program in prepared.game_programs() {
-                approvals.approve_program(&owner, &program);
-            }
-        }
+        add_needs(
+            &mut approvals,
+            &owner(cartridge),
+            &prepared.manifest.capabilities,
+            &prepared.game_programs(),
+        );
     }
     approvals
+}
+
+/// The cartridges (`publisher/id`) among `needed` that the helper would refuse something to;
+/// without a working helper, every one of them.
+pub fn blocked(needed: &Approvals, helper: Option<&dyn Helper>) -> Result<Vec<String>, String> {
+    let short = match helper {
+        Some(helper) => helper.missing(needed)?,
+        None => needed.owners.clone(),
+    };
+    Ok(short
+        .into_iter()
+        .filter(|owned| !owned.is_empty())
+        .map(|owned| owned.owner)
+        .collect())
 }
 
 #[cfg(any(unix, all(windows, test)))]
@@ -433,6 +485,10 @@ impl Helper for ServiceHelper {
         }
         self.connect()?.sweep()
     }
+
+    fn missing(&self, needed: &Approvals) -> Result<Vec<Owned>, String> {
+        Ok(needed.missing(&self.connect()?.approvals()?))
+    }
 }
 
 #[cfg(any(unix, windows))]
@@ -470,6 +526,10 @@ impl Helper for SocketHelper {
         }
         self.connect()?.sweep()
     }
+
+    fn missing(&self, needed: &Approvals) -> Result<Vec<Owned>, String> {
+        Ok(needed.missing(&self.connect()?.approvals()?))
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -506,6 +566,7 @@ pub(crate) mod tests {
     pub(crate) struct FakeHelper {
         pub applied: Arc<Mutex<Vec<(String, Change)>>>,
         pub down: bool,
+        pub approved: Option<Approvals>,
     }
 
     struct FakeLease(Arc<Mutex<Vec<(String, Change)>>>, Vec<Change>);
@@ -552,6 +613,16 @@ pub(crate) mod tests {
         fn sweep(&self) -> Result<usize, String> {
             Ok(0)
         }
+
+        fn missing(&self, needed: &Approvals) -> Result<Vec<Owned>, String> {
+            if self.down {
+                return Err("the helper is not installed".to_string());
+            }
+            Ok(self
+                .approved
+                .as_ref()
+                .map_or_else(Vec::new, |approved| needed.missing(approved)))
+        }
     }
 
     fn hosts() -> Capabilities {
@@ -575,6 +646,51 @@ pub(crate) mod tests {
             id: "test".to_string(),
         };
         Privileges::new(helper, &cartridge, "Test cartridge", capabilities, grant)
+    }
+
+    #[test]
+    fn a_helper_installed_without_the_cartridge_names_asks_to_be_installed_again() {
+        let mut capabilities = hosts();
+        capabilities.hosts.as_mut().unwrap().names = vec!["api.example-game.net".to_string()];
+        let helper = |approved: Approvals| -> Option<SharedHelper> {
+            Some(Arc::new(FakeHelper {
+                approved: Some(approved),
+                ..FakeHelper::default()
+            }))
+        };
+        let mut other = Approvals::default();
+        other.approve_name("fedcba9876543210/other", "api.example-game.net");
+        let mut refused = privileges(helper(other), &capabilities, Grant::Granted);
+        let err = refused.check().unwrap_err();
+        assert!(err.contains("installed again"), "{err}");
+        assert!(err.contains("api.example-game.net"), "{err}");
+        assert!(refused.apply("100.64.0.2").is_err());
+        let mut approved = Approvals::default();
+        approved.approve_name("0123456789abcdef/test", "api.example-game.net");
+        let mut allowed = privileges(helper(approved), &capabilities, Grant::Granted);
+        allowed.check().unwrap();
+        allowed.apply("100.64.0.2").unwrap();
+    }
+
+    #[test]
+    fn blocked_lists_cartridges_the_helper_would_refuse_or_all_without_one() {
+        let mut needed = Approvals::default();
+        needed.approve_name("0123456789abcdef/sfv", "api.example-game.net");
+        needed.approve_name("0123456789abcdef/other", "other.example.net");
+        assert_eq!(
+            blocked(&needed, None).unwrap(),
+            ["0123456789abcdef/sfv", "0123456789abcdef/other"]
+        );
+        let mut approved = Approvals::default();
+        approved.approve_name("0123456789abcdef/other", "other.example.net");
+        let helper = FakeHelper {
+            approved: Some(approved),
+            ..FakeHelper::default()
+        };
+        assert_eq!(
+            blocked(&needed, Some(&helper)).unwrap(),
+            ["0123456789abcdef/sfv"]
+        );
     }
 
     #[test]

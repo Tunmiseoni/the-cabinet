@@ -1,4 +1,5 @@
-import { cartridgeJoin, roomReview } from "./api";
+import { cartridgeJoin, helperInstall, roomReview } from "./api";
+import type { Control } from "./controls";
 import type { Kit } from "./kit";
 import { sfx } from "./sound";
 
@@ -27,4 +28,23 @@ export async function joinRoom(
   sfx.coin();
   kit.go("room");
   kit.toast(`Joined the room on ${name}.`);
+}
+
+/**
+ * The button to show instead of hosting or joining while the helper would block this cartridge
+ * (`publisher/id`): it is missing, out of date, or lacks an approval the cartridge needs.
+ */
+export function helperFirst(kit: Kit, key: string): Control | null {
+  const helper = kit.data.helper.data;
+  if (!helper?.blocked.includes(key)) return null;
+  return {
+    label: helper.installed ? "Reinstall helper" : "Install helper",
+    run: () =>
+      void kit.run(async () => {
+        await helperInstall();
+        await kit.data.helper.refresh();
+        sfx.coin();
+        kit.toast("Helper installed. You can play now.");
+      }),
+  };
 }
