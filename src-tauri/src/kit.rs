@@ -279,7 +279,7 @@ fn place_program(root: &Path, platform: Platform) -> Result<String, String> {
 }
 
 fn entries() -> Vec<cabinet_helper::protocol::Entry> {
-    helper::helper_status().entries
+    helper::status().entries
 }
 
 fn listen(program: &str) -> Result<Child, String> {
@@ -730,7 +730,7 @@ fn guided() -> ExitCode {
             helper::install(&Default::default()).map_err(|err| err.to_string()),
         )
         .is_some();
-    let status = helper::helper_status();
+    let status = helper::status();
     report.check(
         "the helper answers",
         status.ready,
@@ -755,7 +755,7 @@ fn guided() -> ExitCode {
         "the helper uninstalls",
         helper::helper_uninstall().map_err(|err| err.to_string()),
     );
-    report.check("the helper is gone", !helper::helper_status().installed, "");
+    report.check("the helper is gone", !helper::status().installed, "");
     let left = leftovers();
     report.check(
         "nothing of the helper is left",

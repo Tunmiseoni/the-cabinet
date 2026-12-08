@@ -305,9 +305,13 @@ mod system {
     }
 }
 
+pub fn status() -> HelperStatus {
+    system::status()
+}
+
 #[tauri::command(async)]
 pub fn helper_status(app: tauri::AppHandle) -> HelperStatus {
-    let mut status = system::status();
+    let mut status = status();
     let Some(helper) = crate::cartridge::privileged::system().filter(|_| status.supported) else {
         return status;
     };
