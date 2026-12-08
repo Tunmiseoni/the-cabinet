@@ -1,8 +1,9 @@
+use crate::approvals::Approvals;
 pub use cabinet_cartridge::manifest::{Port, Proto};
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 pub const LABEL: &str = "com.the-cabinet.helper";
 pub const MAX_LINE: usize = 64 * 1024;
 
@@ -66,6 +67,7 @@ pub enum Request {
     },
     Sweep {},
     Status {},
+    Approvals {},
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +77,7 @@ pub enum Response {
     Applied { id: String },
     Done { undone: usize },
     Status { entries: Vec<Entry> },
+    Approvals { approvals: Approvals },
     Error { message: String },
 }
 

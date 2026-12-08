@@ -94,6 +94,10 @@ impl Engine {
             .any(|other| other.id != id && same(&other.change))
     }
 
+    pub fn approvals(&self) -> &Approvals {
+        &self.approvals
+    }
+
     pub fn entries(&self) -> &[Entry] {
         self.journal.entries()
     }

@@ -3,7 +3,7 @@ import { setConfig } from "@/lib/api";
 import { cartridgeHost, shelfAcceptUpdate } from "../api";
 import { useControls, type Control } from "../controls";
 import { useScene, type Kit } from "../kit";
-import { joinRoom } from "../join";
+import { helperFirst, joinRoom } from "../join";
 import { HOUSE } from "../look";
 import { missing, roomFor, type Card } from "../model";
 import { Seal, Spines, useTextIn } from "../parts";
@@ -32,6 +32,7 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
     live.room.cartridge.publisher === card.publisher &&
     live.room.cartridge.id === card.id;
   const open = card ? roomFor(peers, card) : null;
+  const helperNeeded = card && !live ? helperFirst(kit, card.key) : null;
   const textRef = useTextIn(card?.key ?? "", dir);
   const config = data.config.data;
   const hint = config?.legacyHint ?? null;
@@ -81,6 +82,8 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
     A = { label: "Add from file", run: kit.pickFile };
   } else if (inThis) {
     A = { label: "Open room", run: () => kit.go("room") };
+  } else if (helperNeeded) {
+    A = helperNeeded;
   } else if (!live && open) {
     A = {
       label: "Join room",
@@ -157,6 +160,13 @@ export function ShelfScreen({ kit }: { kit: Kit }) {
                     {" "}
                     <em>Update {listed.entry.waiting.version} waiting</em>: it
                     asks for new changes, so it needs your OK.
+                  </>
+                )}
+                {helperNeeded && (
+                  <>
+                    {" "}It needs The Cabinet's helper{" "}
+                    {data.helper.data?.installed ? "installed again" : "installed"}{" "}
+                    before you play (one administrator prompt).
                   </>
                 )}
                 {listed?.grant === "withheld" && (

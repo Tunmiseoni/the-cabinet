@@ -20,3 +20,5 @@ pub const DIAGNOSTICS_SESSION_LIST_LIMIT: usize = 10;
 pub const DIAGNOSTICS_LOG_TAIL_LINES: usize = 200;
 pub const BEACON_PORT: u16 = 47812;
 pub const BEACON_TICK: Duration = Duration::from_millis(200);
+pub const HELPER_READY_TIMEOUT: Duration = Duration::from_secs(5);
+pub const HELPER_READY_POLL: Duration = Duration::from_millis(100);

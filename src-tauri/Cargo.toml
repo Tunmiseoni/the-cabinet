@@ -1,6 +1,6 @@
 [package]
 name = "the-cabinet"
-version = "2.1.0"
+version = "2.1.1"
 description = "Multi-game session coordinator over Tailscale"
 authors = ["The Cabinet contributors"]
 edition = "2021"

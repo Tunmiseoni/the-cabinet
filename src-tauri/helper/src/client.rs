@@ -1,3 +1,4 @@
+use crate::approvals::Approvals;
 use crate::protocol::{self, Change, Entry, Request, Response, Scope, MAX_LINE};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Duration;
@@ -148,6 +149,13 @@ impl Client {
             other => Self::unexpected(other),
         }
     }
+
+    pub fn approvals(&mut self) -> Result<Approvals, String> {
+        match self.call(&Request::Approvals {})? {
+            Response::Approvals { approvals } => Ok(approvals),
+            other => Self::unexpected(other),
+        }
+    }
 }
 
 #[cfg(all(test, any(unix, windows)))]
@@ -173,6 +181,10 @@ mod tests {
     }
 
     fn serve(scratch: &Scratch) -> PathBuf {
+        serve_approving(scratch, Approvals::default())
+    }
+
+    fn serve_approving(scratch: &Scratch, approvals: Approvals) -> PathBuf {
         let socket = endpoint(scratch);
         let server = Server::bind(Config {
             endpoint: socket.clone(),
@@ -182,7 +194,7 @@ mod tests {
             flush: false,
             programs: None,
             anchors: None,
-            approvals: Default::default(),
+            approvals,
         })
         .unwrap();
         std::thread::spawn(move || server.run());
@@ -216,6 +228,16 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("not this machine"), "{err}");
         assert_eq!(scratch.hosts_text(), BASE);
+    }
+
+    #[test]
+    fn answers_what_was_approved_at_install() {
+        let scratch = Scratch::new("approvals");
+        let mut approvals = Approvals::default();
+        approvals.approve_name(OWNER, "api.example-game.net");
+        let socket = serve_approving(&scratch, approvals.clone());
+        let mut client = Client::connect(&socket).unwrap();
+        assert_eq!(client.approvals().unwrap(), approvals);
     }
 
     #[test]

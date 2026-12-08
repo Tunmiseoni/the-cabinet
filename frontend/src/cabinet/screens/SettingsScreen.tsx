@@ -14,7 +14,6 @@ import {
   cartridgeTrustPublisher,
   cartridgeUninstall,
   helperInstall,
-  helperStatus,
   helperUninstall,
   shelfAcceptUpdate,
 } from "../api";
@@ -442,17 +441,31 @@ function Publishers({ kit }: { kit: Kit }) {
 }
 
 function Helper({ kit }: { kit: Kit }) {
-  const status = useInvoke("helper", helperStatus);
+  const status = kit.data.helper;
   const helper = status.data;
+  const behind = (helper?.blocked ?? []).map(
+    (key) => kit.data.cards.find((card) => card.key === key)?.title ?? key,
+  );
+  const needs = behind.length === 1 ? "needs" : "need";
   const state = !helper
     ? "Checking…"
     : !helper.supported
       ? "Not available on this computer."
       : helper.ready
-        ? "Installed and running."
+        ? behind.length
+          ? `Installed, but ${behind.join(", ")} ${needs} it installed again.`
+          : "Installed and running."
         : helper.installed
           ? "Installed, but not answering."
-          : "Not installed.";
+          : behind.length
+            ? `Not installed. ${behind.join(", ")} ${needs} it.`
+            : "Not installed.";
+  const install = () =>
+    void kit.run(async () => {
+      await helperInstall();
+      await status.refresh();
+      kit.toast("Helper installed.");
+    });
   return (
     <div className="block">
       <h3>Helper</h3>
@@ -467,33 +480,45 @@ function Helper({ kit }: { kit: Kit }) {
         <b>{state}</b>
         {helper?.error && <span className="quiet"> {helper.error}</span>}
       </p>
-      {helper?.supported && (
+      {helper?.supported && !helper.installed && (
         <div className="line">
           <span className="quiet">
-            {helper.installed
-              ? "Removing it undoes anything it still holds."
-              : "Installing asks for your computer's administrator password once."}
+            Installing asks for your computer's administrator password once.
           </span>
-          <button
-            type="button"
-            className={`pill${helper.installed ? " danger" : ""}`}
-            disabled={kit.busy}
-            onClick={() =>
-              void kit.run(async () => {
-                status.mutate(
-                  helper.installed ? await helperUninstall() : await helperInstall(),
-                );
-                kit.toast(helper.installed ? "Helper removed." : "Helper installed.");
-              })
-            }
-          >
-            {helper.installed
-              ? "Remove helper"
-              : helper.ready
-                ? "Reinstall"
-                : "Install helper"}
+          <button type="button" className="pill" disabled={kit.busy} onClick={install}>
+            Install helper
           </button>
         </div>
+      )}
+      {helper?.supported && helper.installed && (
+        <>
+          <div className="line">
+            <span className="quiet">
+              Installing it again approves what your cartridges need now, and
+              brings it up to date with this app.
+            </span>
+            <button type="button" className="pill" disabled={kit.busy} onClick={install}>
+              Reinstall
+            </button>
+          </div>
+          <div className="line">
+            <span className="quiet">Removing it undoes anything it still holds.</span>
+            <button
+              type="button"
+              className="pill danger"
+              disabled={kit.busy}
+              onClick={() =>
+                void kit.run(async () => {
+                  await helperUninstall();
+                  await status.refresh();
+                  kit.toast("Helper removed.");
+                })
+              }
+            >
+              Remove helper
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

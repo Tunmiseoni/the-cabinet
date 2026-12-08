@@ -11,4 +11,6 @@ command -v cargo >/dev/null 2>&1 || { echo "cargo not found — run the rustup i
 [ -d node_modules ] || npm install
 [ -d frontend/node_modules ] || npm install --prefix frontend
 
+cargo build --manifest-path src-tauri/Cargo.toml --bin cabinet-helper
+
 exec npm run tauri dev

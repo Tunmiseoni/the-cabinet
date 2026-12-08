@@ -193,6 +193,7 @@ export interface HelperStatus {
   ready: boolean;
   expectedVersion: number;
   error: string | null;
+  blocked: string[];
 }
 
 export interface TrustedPublisher {

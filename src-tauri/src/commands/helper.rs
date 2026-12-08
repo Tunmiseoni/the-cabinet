@@ -11,6 +11,7 @@ pub struct HelperStatus {
     pub expected_version: u32,
     pub entries: Vec<Entry>,
     pub error: Option<String>,
+    pub blocked: Vec<String>,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -49,6 +50,7 @@ mod system {
             expected_version: VERSION,
             error: entries.as_ref().err().cloned(),
             entries: entries.unwrap_or_default(),
+            blocked: Vec::new(),
         }
     }
 
@@ -72,7 +74,12 @@ mod system {
         for line in SCRIPT {
             command.args(["-e", line]);
         }
-        let output = command.arg(prompt).arg(program).args(args).output()?;
+        let output = command
+            .current_dir("/")
+            .arg(prompt)
+            .arg(program)
+            .args(args)
+            .output()?;
         if output.status.success() {
             return Ok(());
         }
@@ -109,10 +116,8 @@ mod system {
     #[cfg(target_os = "linux")]
     const PKEXEC: &str = "/usr/bin/pkexec";
 
-    #[cfg(target_os = "linux")]
     struct Staged(PathBuf);
 
-    #[cfg(target_os = "linux")]
     impl Staged {
         fn copy(source: &Path) -> crate::error::Result<Self> {
             use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -132,7 +137,6 @@ mod system {
         }
     }
 
-    #[cfg(target_os = "linux")]
     impl Drop for Staged {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -148,9 +152,10 @@ mod system {
     #[cfg(target_os = "macos")]
     pub fn install(approvals: &Approvals) -> crate::error::Result<()> {
         let uid = unsafe { libc::getuid() }.to_string();
+        let staged = Staged::copy(&bundled()?)?;
         let args = install_args(&uid, approvals);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        as_admin(&super::install_prompt(approvals), &bundled()?, &args)
+        as_admin(&super::install_prompt(approvals), &staged.program(), &args)
     }
 
     #[cfg(target_os = "linux")]
@@ -204,6 +209,7 @@ mod system {
             expected_version: VERSION,
             error: entries.as_ref().err().cloned(),
             entries: entries.unwrap_or_default(),
+            blocked: Vec::new(),
         }
     }
 
@@ -286,6 +292,7 @@ mod system {
             expected_version: cabinet_helper::protocol::VERSION,
             entries: Vec::new(),
             error: None,
+            blocked: Vec::new(),
         }
     }
 
@@ -298,9 +305,28 @@ mod system {
     }
 }
 
-#[tauri::command(async)]
-pub fn helper_status() -> HelperStatus {
+pub fn status() -> HelperStatus {
     system::status()
+}
+
+#[tauri::command(async)]
+pub fn helper_status(app: tauri::AppHandle) -> HelperStatus {
+    let mut status = status();
+    let Some(helper) = crate::cartridge::privileged::system().filter(|_| status.supported) else {
+        return status;
+    };
+    let compared = super::cartridge::with_store(&app, |store| {
+        Ok(crate::cartridge::privileged::approvals(store))
+    })
+    .map_err(|err| err.to_string())
+    .and_then(|needed| {
+        crate::cartridge::privileged::blocked(&needed, status.ready.then_some(helper.as_ref()))
+    });
+    match compared {
+        Ok(blocked) => status.blocked = blocked,
+        Err(err) => log::warn!("cannot compare the helper's approvals: {err}"),
+    }
+    status
 }
 
 const INSTALL_PROMPT: &str = "The Cabinet wants to install its helper, which makes the system changes a cartridge was approved for and undoes them afterwards.";
@@ -339,8 +365,16 @@ pub fn helper_install(app: tauri::AppHandle) -> CommandResult<HelperStatus> {
 }
 
 pub fn install(approvals: &cabinet_helper::approvals::Approvals) -> CommandResult<HelperStatus> {
+    use crate::constants::{HELPER_READY_POLL, HELPER_READY_TIMEOUT};
     system::install(approvals)?;
-    Ok(system::status())
+    let deadline = std::time::Instant::now() + HELPER_READY_TIMEOUT;
+    loop {
+        let status = system::status();
+        if status.ready || std::time::Instant::now() >= deadline {
+            return Ok(status);
+        }
+        std::thread::sleep(HELPER_READY_POLL);
+    }
 }
 
 #[tauri::command(async)]

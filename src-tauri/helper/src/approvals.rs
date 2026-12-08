@@ -1,4 +1,4 @@
-use crate::menu::{is_dns_name, is_owner, MAX_HOSTS_NAMES, MAX_PROGRAM_PATH};
+use crate::menu::{allowed, is_dns_name, is_owner, MAX_HOSTS_NAMES, MAX_PROGRAM_PATH};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -133,6 +133,41 @@ impl Approvals {
         self.get(owner).map_or(&[], |owned| &owned.programs)
     }
 
+    /// What these approvals ask for that `approved` does not hold, per cartridge; the helper
+    /// would refuse each of them.
+    pub fn missing(&self, approved: &Approvals) -> Vec<Owned> {
+        let canonical = |path: &str| Path::new(path).canonicalize().ok();
+        self.owners
+            .iter()
+            .map(|owned| {
+                let held = approved.programs(&owned.owner);
+                Owned {
+                    owner: owned.owner.clone(),
+                    names: owned
+                        .names
+                        .iter()
+                        .filter(|name| !allowed(name, approved.names(&owned.owner)))
+                        .cloned()
+                        .collect(),
+                    programs: owned
+                        .programs
+                        .iter()
+                        .filter(|program| {
+                            !held.iter().any(|held| {
+                                held == *program
+                                    || canonical(held).is_some_and(|held| {
+                                        canonical(program).as_ref() == Some(&held)
+                                    })
+                            })
+                        })
+                        .cloned()
+                        .collect(),
+                }
+            })
+            .filter(|owned| !owned.is_empty())
+            .collect()
+    }
+
     fn get(&self, owner: &str) -> Option<&Owned> {
         self.owners.iter().find(|owned| owned.owner == owner)
     }
@@ -247,6 +282,29 @@ mod tests {
         ] {
             assert!(Approvals::parse(args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn missing_lists_what_the_helper_would_refuse_per_cartridge() {
+        let mut needed = Approvals::default();
+        needed.approve_name(SFV, "api.example-game.net");
+        needed.approve_name(SFV, "cabinet-test.invalid");
+        needed.approve_program(SFV, "/games/example/game.exe");
+        needed.approve_name(OTHER, "other.example.net");
+        let mut approved = Approvals::default();
+        approved.approve_name(OTHER, "other.example.net");
+        approved.approve_name(OTHER, "api.example-game.net");
+        assert_eq!(
+            needed.missing(&approved),
+            [Owned {
+                owner: SFV.to_string(),
+                names: vec!["api.example-game.net".to_string()],
+                programs: vec!["/games/example/game.exe".to_string()],
+            }]
+        );
+        approved.approve_name(SFV, "api.example-game.net");
+        approved.approve_program(SFV, "/games/example/game.exe");
+        assert!(needed.missing(&approved).is_empty());
     }
 
     #[test]
