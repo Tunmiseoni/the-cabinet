@@ -42,6 +42,18 @@ pub struct RoomCartridge {
     pub title: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomAddon {
+    pub publisher: String,
+    pub id: String,
+    pub title: String,
+    pub version: String,
+    pub digest: String,
+    pub size: u64,
+    pub port: u16,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomMember {
@@ -54,6 +66,8 @@ pub struct RoomMember {
     pub message: Option<String>,
     #[serde(default)]
     pub public: Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addons: Vec<RoomAddon>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +131,8 @@ pub struct StateUpdate {
     pub message: Option<String>,
     #[serde(default)]
     pub public: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addons: Option<Vec<RoomAddon>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,6 +248,7 @@ impl RoomHost {
             status: Status::Joined,
             message: None,
             public: Value::Null,
+            addons: Vec::new(),
         };
         if !address.is_loopback() && !self.hooks.verify(&member.id, address) {
             return Err(JoinError::Unverified);
@@ -299,6 +316,9 @@ impl RoomHost {
                 }
                 if let Some(public) = &update.public {
                     member.public = public.clone();
+                }
+                if let Some(addons) = &update.addons {
+                    member.addons = addons.clone();
                 }
                 true
             }

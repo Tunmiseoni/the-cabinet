@@ -94,7 +94,7 @@ fn serve(server: &Server, stop: &AtomicBool, handler: &Handler) {
     }
 }
 
-const SHELF_PREFIXES: [&str; 2] = ["/v2/shelf", "/v2/cart/"];
+const SHELF_PREFIXES: [&str; 3] = ["/v2/shelf", "/v2/cart/", "/v2/addon/"];
 
 #[derive(Default)]
 pub(crate) struct Router {

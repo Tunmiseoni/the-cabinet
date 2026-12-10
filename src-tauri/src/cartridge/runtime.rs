@@ -4,8 +4,8 @@ use super::context::Context;
 use super::privileged::{Privileges, SharedHelper};
 use super::registry::{self, CartridgeRef};
 use super::room::{
-    JoinRequest, Joiner, Phase, Room, RoomCartridge, RoomClient, RoomHooks, RoomHost, RoomMember,
-    ServiceState, StateUpdate, Status, PROTOCOL,
+    JoinRequest, Joiner, Phase, Room, RoomAddon, RoomCartridge, RoomClient, RoomHooks, RoomHost,
+    RoomMember, ServiceState, StateUpdate, Status, PROTOCOL,
 };
 use super::store::Store;
 use super::trust::Grant;
@@ -15,7 +15,8 @@ use crate::sync::MutexExt;
 use crate::tasks::{self, TaskTree};
 use cabinet_cartridge::manifest::{Manifest, StepKind};
 use cabinet_cartridge::protocol::{
-    self, FromProgram, Level, Line, Member, Paths, Role, Service, SessionStart, ToProgram, Widget,
+    self, ActiveAddon, FromProgram, Level, Line, Member, Paths, Role, Service, SessionStart,
+    ToProgram, Widget,
 };
 use cabinet_cartridge::Platform;
 use serde::Serialize;
@@ -39,6 +40,8 @@ pub struct Prepared {
     pub platform: Platform,
     pub grant: Grant,
     pub ca: CaState,
+    pub addons: Vec<ActiveAddon>,
+    pub offers: Vec<RoomAddon>,
 }
 
 impl Prepared {
@@ -72,6 +75,22 @@ impl Prepared {
                 crate::time::now_ms(),
             ),
             cartridge: cartridge.clone(),
+            addons: store.session_addons(cartridge, &manifest),
+            offers: store
+                .session_addons(cartridge, &manifest)
+                .into_iter()
+                .filter_map(|active| store.addon_by_digest(&active.digest))
+                .filter(|entry| !entry.private)
+                .map(|entry| RoomAddon {
+                    publisher: entry.addon.publisher.clone(),
+                    id: entry.addon.id.clone(),
+                    title: entry.title.clone(),
+                    version: entry.version.to_string(),
+                    digest: entry.digest.clone(),
+                    size: entry.size,
+                    port: 0,
+                })
+                .collect(),
             grant: store.registry().grant(entry, &manifest.capabilities),
             manifest,
             cartridge_dir: store.unpacked(&digest),
@@ -227,6 +246,7 @@ pub struct HostOptions {
     pub verify: Verify,
     pub log_dir: PathBuf,
     pub helper: Option<SharedHelper>,
+    pub shelf_port: u16,
 }
 
 pub struct JoinOptions {
@@ -234,6 +254,7 @@ pub struct JoinOptions {
     pub port: u16,
     pub log_dir: PathBuf,
     pub helper: Option<SharedHelper>,
+    pub shelf_port: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -246,6 +267,7 @@ pub struct SessionView {
     pub error: Option<String>,
     pub running: Vec<String>,
     pub ended: bool,
+    pub addons: Vec<ActiveAddon>,
     #[serde(skip)]
     pub pids: Vec<u32>,
 }
@@ -280,6 +302,8 @@ enum Event {
     ServiceExpired,
     Start(oneshot::Sender<Result<(), String>>),
     Action(String),
+    UseAddon(ActiveAddon),
+    DropAddon(String),
     Stop(oneshot::Sender<()>),
 }
 
@@ -339,6 +363,7 @@ struct Actor {
     relayed_members: Vec<Member>,
     relayed_public: BTreeMap<String, Value>,
     own: StateUpdate,
+    addons: Vec<ActiveAddon>,
     ui: Vec<Widget>,
     error: Option<String>,
     ended: bool,
@@ -387,6 +412,7 @@ impl Actor {
                 data: self.prepared.data_dir.to_string_lossy().into_owned(),
             },
             platform: self.prepared.platform,
+            addons: self.addons.clone(),
         }
     }
 
@@ -448,6 +474,35 @@ impl Actor {
         let line = protocol::encode(message);
         for child in self.programs.values() {
             child.send_line(&line);
+        }
+    }
+
+    fn send_addons(&self) {
+        if self.prepared.manifest.addons.is_empty() {
+            return;
+        }
+        if let Some(child) = self.programs.get(&Kind::Session) {
+            child.send_line(&protocol::encode(&ToProgram::AddonsChanged {
+                addons: self.addons.clone(),
+            }));
+        }
+    }
+
+    fn use_addon(&mut self, addon: ActiveAddon) {
+        if self.prepared.manifest.addon_slot(&addon.slot).is_none() {
+            return;
+        }
+        self.addons
+            .retain(|held| !(held.publisher == addon.publisher && held.id == addon.id));
+        self.addons.push(addon);
+        self.send_addons();
+    }
+
+    fn drop_addon(&mut self, digest: &str) {
+        let before = self.addons.len();
+        self.addons.retain(|held| held.digest != digest);
+        if self.addons.len() != before {
+            self.send_addons();
         }
     }
 
@@ -513,6 +568,7 @@ impl Actor {
                 .map(|kind| kind.step().as_str().to_string())
                 .collect(),
             ended: self.ended,
+            addons: self.addons.clone(),
             pids: self.programs.values().map(Supervised::pid).collect(),
         };
         let changed = {
@@ -723,6 +779,14 @@ impl Actor {
     }
 
     async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Event>) {
+        if self
+            .own
+            .addons
+            .as_ref()
+            .is_some_and(|offers| !offers.is_empty())
+        {
+            self.publish_own();
+        }
         self.refresh();
         while !self.ended {
             let Some(event) = inbox.recv().await else {
@@ -767,6 +831,8 @@ impl Actor {
                     let _ = reply.send(result);
                 }
                 Event::Action(id) => self.send(&ToProgram::Action { id }),
+                Event::UseAddon(addon) => self.use_addon(addon),
+                Event::DropAddon(digest) => self.drop_addon(&digest),
                 Event::Stop(done) => {
                     self.ended = true;
                     stopped = Some(done);
@@ -826,6 +892,7 @@ fn parts(role: Role, me: &Me, room: &Room) -> Parts {
         error: None,
         running: Vec::new(),
         ended: false,
+        addons: Vec::new(),
         pids: Vec::new(),
     }));
     Parts {
@@ -864,6 +931,7 @@ impl Session {
                 status: Status::Joined,
                 message: None,
                 public: Value::Null,
+                addons: Vec::new(),
             }],
             message: None,
             revision: 0,
@@ -888,6 +956,15 @@ impl Session {
             cartridge: prepared.cartridge.clone(),
             digest: prepared.digest.clone(),
         };
+        let offers: Vec<RoomAddon> = prepared
+            .offers
+            .iter()
+            .cloned()
+            .map(|offer| RoomAddon {
+                port: options.shelf_port,
+                ..offer
+            })
+            .collect();
         let actor = Actor {
             role: Role::Host,
             own: StateUpdate {
@@ -895,7 +972,9 @@ impl Session {
                 status: Some(Status::Joined),
                 message: None,
                 public: None,
+                addons: Some(offers),
             },
+            addons: prepared.addons.clone(),
             me,
             prepared,
             privileges,
@@ -1002,6 +1081,15 @@ impl Session {
             cartridge: prepared.cartridge.clone(),
             digest: prepared.digest.clone(),
         };
+        let offers: Vec<RoomAddon> = prepared
+            .offers
+            .iter()
+            .cloned()
+            .map(|offer| RoomAddon {
+                port: options.shelf_port,
+                ..offer
+            })
+            .collect();
         let actor = Actor {
             role: Role::Member,
             own: StateUpdate {
@@ -1009,7 +1097,9 @@ impl Session {
                 status: Some(Status::Joined),
                 message: None,
                 public: None,
+                addons: Some(offers),
             },
+            addons: prepared.addons.clone(),
             me,
             prepared,
             privileges,
@@ -1067,6 +1157,14 @@ impl Session {
 
     pub fn action(&self, id: &str) {
         let _ = self.events.send(Event::Action(id.to_string()));
+    }
+
+    pub fn use_addon(&self, addon: ActiveAddon) {
+        let _ = self.events.send(Event::UseAddon(addon));
+    }
+
+    pub fn drop_addon(&self, digest: &str) {
+        let _ = self.events.send(Event::DropAddon(digest.to_string()));
     }
 
     pub async fn stop(&self) {

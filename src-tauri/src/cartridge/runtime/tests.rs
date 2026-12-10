@@ -103,6 +103,7 @@ impl Bench {
                 verify: Arc::new(|_, _| true),
                 log_dir: self.scratch.path(&format!("logs/{id}")),
                 helper: self.helper.clone(),
+                shelf_port: 0,
             },
             quiet(),
         )
@@ -132,6 +133,7 @@ impl Bench {
                 port: host.addresses()[0].port(),
                 log_dir: self.scratch.path(&format!("logs/{id}")),
                 helper: self.helper.clone(),
+                shelf_port: 0,
             },
             quiet(),
         )
@@ -345,6 +347,7 @@ fn checks_and_settings_gate_hosting_and_starting() {
             verify: Arc::new(|_, _| true),
             log_dir: bench.scratch.path("logs"),
             helper: None,
+            shelf_port: 0,
         },
         quiet(),
     )
@@ -374,6 +377,7 @@ fn a_member_without_the_rooms_build_is_told_to_install_it() {
             port,
             log_dir: bench.scratch.path("logs"),
             helper: None,
+            shelf_port: 0,
         },
         quiet(),
     )
@@ -438,7 +442,7 @@ fn test_cartridge_in(scratch: Scratch, settings: Map<String, Value>) -> (Bench, 
     let mut store = Store::open(scratch.path("app")).unwrap();
     let installed = Installer {
         store: &mut store,
-        cabinet: Version::new(2, 0, 0),
+        cabinet: Version::new(2, 2, 0),
         platform: platform(),
         fetch: &FakeFetch::default(),
         log_dir: scratch.path("logs"),
@@ -1164,6 +1168,7 @@ fn withheld_capabilities_block_hosting_where_a_helper_exists() {
             verify: Arc::new(|_, _| true),
             log_dir: bench.scratch.path("logs"),
             helper: bench.helper.clone(),
+            shelf_port: 0,
         },
         quiet(),
     )
@@ -1342,4 +1347,48 @@ fn the_test_cartridge_runs_end_to_end_on_loopback() {
     assert!(!touch.exists(), "the touch file outlived the uninstall");
     #[cfg(any(unix, windows))]
     assert_eq!(system.hosts(), FakeSystem::HOSTS);
+}
+
+#[test]
+fn offered_addons_reach_the_room_and_the_games() {
+    use crate::cartridge::addons::tests::{build_addon, SLOT};
+    let bench = bench("rt-addons", SLOT);
+    let file = build_addon(&bench.scratch, "ky", "1.0.0", "test", &[("Ky.pak", b"pak")]);
+    let entry = bench
+        .store
+        .lock_or_recover()
+        .install_addon(&file, 1, true)
+        .unwrap();
+    let host = bench.host("nHOST");
+    let offered = eventually("the host's offer in the room", &host, |view| {
+        view.room
+            .member("nHOST")
+            .is_some_and(|member| member.addons.len() == 1)
+    });
+    assert_eq!(offered.room.members[0].addons[0].digest, entry.digest);
+    assert_eq!(offered.addons.len(), 1);
+
+    bench
+        .store
+        .lock_or_recover()
+        .update_addon(&entry.addon, |entry| entry.enabled = false)
+        .unwrap();
+    let member = bench.join(&host, "nMEMBER", "friend").unwrap();
+    assert!(member.view().addons.is_empty());
+    block_on(host.start()).unwrap();
+    eventually("both games to report their add-ons", &host, |view| {
+        public(view, "nHOST")["addons"] == json!(["ky"])
+            && public(view, "nMEMBER")["addons"] == json!([])
+    });
+    let active = bench.store.lock_or_recover().active_addon(&entry);
+    member.use_addon(active);
+    eventually("the member's game to load the add-on", &host, |view| {
+        public(view, "nMEMBER")["addons"] == json!(["ky"])
+    });
+    member.drop_addon(&entry.digest);
+    eventually("the member's game to drop it", &host, |view| {
+        public(view, "nMEMBER")["addons"] == json!([])
+    });
+    block_on(member.stop());
+    block_on(host.stop());
 }

@@ -25,6 +25,7 @@ import { fromListed } from "../model";
 import { Seal } from "../parts";
 import { sfx } from "../sound";
 import type { Listed } from "../types";
+import { CartridgeAddons } from "./Addons";
 import { cleaned, SettingsFields, type Values } from "./SettingsFields";
 
 type Section = "cartridges" | "publishers" | "helper" | "app" | "developer";
@@ -337,6 +338,8 @@ function CartridgeDetail({ kit, listed }: { kit: Kit; listed: Listed }) {
         </div>
       )}
 
+      <CartridgeAddons kit={kit} listed={listed} />
+
       <label className="field check">
         <input
           type="checkbox"
@@ -395,7 +398,19 @@ function CartridgeDetail({ kit, listed }: { kit: Kit; listed: Listed }) {
 function Publishers({ kit }: { kit: Kit }) {
   const publishers = useInvoke("publishers", cartridgePublishers);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
   const list = publishers.data ?? [];
+  const rename = (fingerprint: string) =>
+    void kit.run(async () => {
+      const name = newName.trim();
+      await cartridgeTrustPublisher(fingerprint, name);
+      await publishers.refresh();
+      await kit.data.list.refresh();
+      void kit.data.shelf.refresh();
+      setRenaming(null);
+      kit.toast(`Renamed to ${name}.`);
+    });
   return (
     <div className="block">
       <h3>Publishers you trust</h3>
@@ -406,14 +421,55 @@ function Publishers({ kit }: { kit: Kit }) {
       {list.length === 0 && <p className="quiet">None yet.</p>}
       {list.map((publisher) => (
         <div key={publisher.fingerprint} className="line">
-          <span>
-            <b>{publisher.name}</b>{" "}
-            <span className="kfp">{longKey(publisher.fingerprint)}</span>
-            <small className="quiet">
-              {" "}
-              · since {new Date(publisher.trustedAt).toLocaleDateString()}
-            </small>
-          </span>
+          {renaming === publisher.fingerprint ? (
+            <div className="row2">
+              <input
+                type="text"
+                autoFocus
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && newName.trim())
+                    rename(publisher.fingerprint);
+                  if (event.key === "Escape") setRenaming(null);
+                }}
+              />
+              <button
+                type="button"
+                className="pill"
+                disabled={!newName.trim() || kit.busy}
+                onClick={() => rename(publisher.fingerprint)}
+              >
+                Save
+              </button>
+            </div>
+          ) : (
+            <span>
+              <b>{publisher.name}</b>{" "}
+              <span className="kfp">{longKey(publisher.fingerprint)}</span>
+              <small className="quiet">
+                {publisher.goesBy &&
+                publisher.goesBy.toLowerCase() !== publisher.name.toLowerCase()
+                  ? ` · goes by ${publisher.goesBy}`
+                  : ""}
+                {" "}
+                · since {new Date(publisher.trustedAt).toLocaleDateString()}
+              </small>
+            </span>
+          )}
+          {renaming !== publisher.fingerprint && (
+            <button
+              type="button"
+              className="pill"
+              disabled={kit.busy}
+              onClick={() => {
+                setNewName(publisher.name);
+                setRenaming(publisher.fingerprint);
+              }}
+            >
+              Rename
+            </button>
+          )}
           <button
             type="button"
             className="pill danger"

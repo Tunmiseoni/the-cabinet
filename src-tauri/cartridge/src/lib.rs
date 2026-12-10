@@ -1,3 +1,4 @@
+pub mod addon;
 pub mod archive;
 pub mod ca;
 pub mod digest;

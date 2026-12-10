@@ -1,3 +1,4 @@
+pub(crate) mod addons;
 pub(crate) mod assets;
 pub(crate) mod bottle;
 pub(crate) mod catrust;

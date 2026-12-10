@@ -88,6 +88,7 @@ fn start(role: Role) -> SessionStart {
             data: "/data/test".to_string(),
         },
         platform: Platform::current().unwrap(),
+        addons: Vec::new(),
     }
 }
 

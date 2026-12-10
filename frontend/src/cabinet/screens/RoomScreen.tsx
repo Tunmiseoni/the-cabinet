@@ -6,6 +6,7 @@ import { useScene, type Kit } from "../kit";
 import { colours } from "../look";
 import { cardKey, fromListed } from "../model";
 import { Ms } from "../parts";
+import { RoomAddons } from "./Addons";
 import { GameSlot } from "./GameSlot";
 import { sfx } from "../sound";
 import type { SessionView, Widget } from "../types";
@@ -313,6 +314,7 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
             ))}
           </div>
         )}
+        <RoomAddons kit={kit} session={session} />
         <div className="vs-foot">
           <span>
             {session.role === "host" ? "Your room" : `Room on ${hostName}`} ·{" "}
@@ -404,6 +406,7 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
           ))}
         </div>
       )}
+      <RoomAddons kit={kit} session={session} />
       <div className="members" aria-label="In the room">
         {room.members.map((member) => (
           <span key={member.id} className="member">

@@ -18,16 +18,22 @@ struct StoreSource {
 
 impl Source for StoreSource {
     fn reply(&self) -> ShelfReply {
+        let store = self.store.lock_or_recover();
         ShelfReply {
             protocol: PROTOCOL,
             app: "2.0.0".to_string(),
-            items: adverts(&self.store.lock_or_recover()),
+            items: adverts(&store),
             room: None,
+            addons: addon_adverts(&store),
         }
     }
 
     fn archive(&self, digest: &str) -> Option<PathBuf> {
         servable(&self.store.lock_or_recover(), digest, &self.rooms)
+    }
+
+    fn addon_archive(&self, digest: &str) -> Option<PathBuf> {
+        self.store.lock_or_recover().shareable_addon(digest)
     }
 }
 
@@ -340,7 +346,7 @@ fn signed_install(
         &cart,
         None,
         &Approval {
-            trust_publisher: trust.then(|| "Friend".to_string()),
+            trust_publisher: trust.then(|| format!("Friend {}", signer.publisher().fingerprint())),
             capabilities: false,
         },
     )
@@ -435,10 +441,15 @@ impl Source for RoomSource {
             app: "2.0.0".to_string(),
             items: Vec::new(),
             room: self.0.clone(),
+            addons: Vec::new(),
         }
     }
 
     fn archive(&self, _digest: &str) -> Option<PathBuf> {
+        None
+    }
+
+    fn addon_archive(&self, _digest: &str) -> Option<PathBuf> {
         None
     }
 }
@@ -491,4 +502,69 @@ fn a_peer_advertises_its_open_room() {
     assert!(looked[1].room.is_none());
     hosting.stop();
     idle.stop();
+}
+
+#[test]
+fn a_peer_fetches_an_addon_and_private_ones_stay_home() {
+    use crate::cartridge::addons::tests::{build_addon, SLOT};
+    let scratch = Scratch::new("shelf-addon");
+    let one = machine(&scratch, "one", BTreeSet::new(), None);
+    let two = machine(&scratch, "two", BTreeSet::new(), None);
+    let cart = build_cart(
+        &scratch,
+        &CartSpec {
+            id: "game",
+            extra: SLOT,
+            ..CartSpec::default()
+        },
+    );
+    install(
+        &mut one.store.lock_or_recover(),
+        &cart,
+        scratch.path("logs"),
+    );
+    install(
+        &mut two.store.lock_or_recover(),
+        &cart,
+        scratch.path("logs"),
+    );
+    let file = build_addon(&scratch, "ky", "1.0.0", "game", &[("Ky.pak", b"pak")]);
+    let entry = one
+        .store
+        .lock_or_recover()
+        .install_addon(&file, 1, true)
+        .unwrap();
+
+    assert_eq!(addon_adverts(&one.store.lock_or_recover()).len(), 1);
+    let (_, addons, looked) = browse_all(std::slice::from_ref(&one.peer));
+    assert_eq!(addons.len(), 1, "{looked:?}");
+    assert_eq!(addons[0].advert.digest, entry.digest);
+    assert_eq!(addons[0].advert.target.id, "game");
+    let dest = scratch.path("fetched.addon");
+    download_kind(Kind::Addon, &addons[0].holders, &entry.digest, &dest).unwrap();
+    let fetched = two
+        .store
+        .lock_or_recover()
+        .install_addon(&dest, 2, false)
+        .unwrap();
+    assert_eq!(fetched.digest, entry.digest);
+    assert!(!fetched.enabled);
+
+    one.store
+        .lock_or_recover()
+        .update_addon(&entry.addon, |entry| entry.private = true)
+        .unwrap();
+    let (_, addons, _) = browse_all(std::slice::from_ref(&one.peer));
+    assert!(addons.is_empty());
+    let err = download_kind(
+        Kind::Addon,
+        std::slice::from_ref(&one.peer),
+        &entry.digest,
+        &dest,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("does not share that add-on"), "{err}");
+    one.beacon.stop();
+    two.beacon.stop();
 }

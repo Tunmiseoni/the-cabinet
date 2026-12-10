@@ -277,6 +277,28 @@ fn validates_identity_and_platforms() {
 }
 
 #[test]
+fn validates_the_publisher_name() {
+    let named = |name: &str| {
+        TEST_MANIFEST.replace(
+            "title       = \"Test cartridge\"",
+            &format!("title = \"Test cartridge\"\npublisher_name = \"{name}\""),
+        )
+    };
+    assert!(parse(TEST_MANIFEST).unwrap().publisher_name.is_none());
+    assert_eq!(
+        parse(&named("Player One"))
+            .unwrap()
+            .publisher_name
+            .as_deref(),
+        Some("Player One")
+    );
+    assert_problem(&named(""), "publisher_name");
+    assert_problem(&named(" Player One"), "publisher_name");
+    assert_problem(&named("Player\\u0007One"), "publisher_name");
+    assert_problem(&named(&"x".repeat(41)), "publisher_name");
+}
+
+#[test]
 fn validates_the_look() {
     assert!(parse(TEST_MANIFEST).unwrap().look.is_none());
     let look = |section: &str| format!("{TEST_MANIFEST}\n[look]\n{section}\n");

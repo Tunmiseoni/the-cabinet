@@ -34,6 +34,17 @@ pub struct Paths {
     pub data: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveAddon {
+    pub publisher: String,
+    pub id: String,
+    pub title: String,
+    pub version: String,
+    pub digest: String,
+    pub slot: String,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionStart {
     pub role: Role,
@@ -47,6 +58,8 @@ pub struct SessionStart {
     pub settings: Map<String, Value>,
     pub paths: Paths,
     pub platform: Platform,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addons: Vec<ActiveAddon>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,6 +73,8 @@ pub enum ToProgram {
     MemberState { member_id: String, state: Value },
     #[serde(rename = "join.request")]
     JoinRequest { member: Member },
+    #[serde(rename = "addons.changed")]
+    AddonsChanged { addons: Vec<ActiveAddon> },
     #[serde(rename = "action")]
     Action { id: String },
     #[serde(rename = "stop")]
@@ -203,6 +218,7 @@ mod tests {
                 data: "/data/test".to_string(),
             },
             platform: Platform::LinuxX86_64,
+            addons: Vec::new(),
         })
     }
 

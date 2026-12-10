@@ -51,6 +51,7 @@ fn room(late_join: LateJoin, max_members: u32) -> Room {
             status: Status::Starting,
             message: None,
             public: Value::Null,
+            addons: Vec::new(),
         }],
         message: None,
         revision: 0,
@@ -164,6 +165,7 @@ fn unchanged_updates_do_not_bump_the_revision() {
         status: Some(Status::Ready),
         message: None,
         public: Some(json!({"seat": 1})),
+        addons: None,
     };
     assert!(host.apply(&update));
     assert!(host.apply(&update));
@@ -174,6 +176,7 @@ fn unchanged_updates_do_not_bump_the_revision() {
         status: None,
         message: None,
         public: None,
+        addons: None,
     }));
 }
 
@@ -239,6 +242,7 @@ fn speaks_the_room_protocol_over_http() {
             status: Some(Status::Ready),
             message: None,
             public: Some(json!({"hello": "n2"})),
+            addons: None,
         })
         .unwrap();
     let polled = poll.join().unwrap().unwrap();
@@ -252,6 +256,7 @@ fn speaks_the_room_protocol_over_http() {
             status: None,
             message: None,
             public: None,
+            addons: None,
         })
         .unwrap_err();
     assert!(err.contains("not a member"), "{err}");

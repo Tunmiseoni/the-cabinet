@@ -1,5 +1,6 @@
 use cabinet_cartridge::protocol::{
-    decode, encode, FromProgram, Level, Line, Me, Member, SessionStart, Slot, ToProgram, Widget,
+    decode, encode, ActiveAddon, FromProgram, Level, Line, Me, Member, SessionStart, Slot,
+    ToProgram, Widget,
 };
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -138,6 +139,10 @@ struct Session {
     stubborn: bool,
 }
 
+fn addon_ids(addons: &[ActiveAddon]) -> Vec<String> {
+    addons.iter().map(|addon| addon.id.clone()).collect()
+}
+
 impl Session {
     fn new(start: SessionStart) -> Self {
         let public = json!({
@@ -148,6 +153,7 @@ impl Session {
             "seen": {},
             "members": start.members.len(),
             "actions": [],
+            "addons": addon_ids(&start.addons),
         });
         Self {
             me: start.me,
@@ -244,6 +250,10 @@ impl Session {
                     member_id: member.id,
                     reason: Some("no deny".to_string()),
                 }),
+                ToProgram::AddonsChanged { addons } => {
+                    self.public["addons"] = json!(addon_ids(&addons));
+                    self.publish(out);
+                }
                 ToProgram::Stop {} if !self.stubborn => return 0,
                 _ => {}
             }
