@@ -77,11 +77,13 @@ export interface Inspection {
   digest: string;
   publisher: string;
   trust: PublisherView;
+  claim: { name: string; takenBy: string | null } | null;
   platforms: string[];
   available: boolean;
   capabilityLines: string[];
   outlook: Outlook;
   settings: Setting[];
+  missing: string[];
   look: Look | null;
   installed: boolean;
 }
@@ -200,4 +202,5 @@ export interface TrustedPublisher {
   fingerprint: string;
   name: string;
   trustedAt: number;
+  goesBy: string | null;
 }

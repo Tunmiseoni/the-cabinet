@@ -41,7 +41,33 @@ impl Store {
     pub fn open(root: impl Into<PathBuf>) -> crate::error::Result<Self> {
         let root = root.into();
         let registry = Registry::load(&root.join(REGISTRY_FILE))?;
-        Ok(Self { root, registry })
+        let mut store = Self { root, registry };
+        if let Err(err) = store.learn_names() {
+            log::warn!("could not record publishers' own names: {err}");
+        }
+        Ok(store)
+    }
+
+    /// Records the name each trusted key goes by, from the signed manifests of the cartridges it signed.
+    pub fn learn_names(&mut self) -> crate::error::Result<()> {
+        let claims: Vec<(Publisher, String)> = self
+            .registry
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let key = entry.publisher_key.clone()?;
+                let manifest = self.manifest(&entry.active()?.digest).ok()?;
+                Some((key, manifest.publisher_name?))
+            })
+            .collect();
+        let mut changed = false;
+        for (key, name) in claims {
+            changed |= self.registry.learn_name(&key, &name);
+        }
+        if changed {
+            self.save()?;
+        }
+        Ok(())
     }
 
     pub fn registry(&self) -> &Registry {
@@ -219,7 +245,8 @@ impl Store {
 
     pub fn trust_key(&mut self, key: &Publisher, name: &str, now: u64) -> crate::error::Result<()> {
         self.registry.trust(key, name, now)?;
-        self.save()
+        self.save()?;
+        self.learn_names()
     }
 
     pub fn trust_publisher(

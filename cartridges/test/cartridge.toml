@@ -2,8 +2,9 @@ format      = 1
 id          = "test"
 version     = "0.1.0"
 title       = "Test cartridge"
+publisher_name = "The Cabinet test"
 description = "Exercises the whole cartridge contract: service, session, widgets, settings, footprint."
-min_cabinet = "2.0.0"
+min_cabinet = "2.1.2"
 platforms   = ["macos-aarch64", "linux-x86_64", "windows-x86_64"]
 
 [room]

@@ -438,7 +438,7 @@ fn test_cartridge_in(scratch: Scratch, settings: Map<String, Value>) -> (Bench, 
     let mut store = Store::open(scratch.path("app")).unwrap();
     let installed = Installer {
         store: &mut store,
-        cabinet: Version::new(2, 0, 0),
+        cabinet: Version::new(2, 1, 2),
         platform: platform(),
         fetch: &FakeFetch::default(),
         log_dir: scratch.path("logs"),

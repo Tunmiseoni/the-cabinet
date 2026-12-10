@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { shelfFetch, shelfStage } from "../api";
+import { cartridgeInstall, shelfStage } from "../api";
 import { useControls, type Control } from "../controls";
 import { useScene, type Kit } from "../kit";
 import { helperFirst, joinRoom } from "../join";
@@ -7,6 +7,7 @@ import { HOUSE } from "../look";
 import { friendShelf, type Card } from "../model";
 import { Seal, Spines, useTextIn } from "../parts";
 import { sfx } from "../sound";
+import type { Staged } from "../types";
 import { FriendList, friendsOf } from "./FriendList";
 
 export function FriendsScreen({ kit }: { kit: Kit }) {
@@ -66,6 +67,12 @@ export function FriendsScreen({ kit }: { kit: Kit }) {
     dir,
   });
 
+  const review = (staged: Staged) => {
+    kit.setAdding({ ...staged, from: friend?.peer.name ?? null });
+    sfx.select();
+    kit.go("add");
+  };
+
   let A: Control | null = null;
   if (card && owned) {
     A = {
@@ -80,28 +87,34 @@ export function FriendsScreen({ kit }: { kit: Kit }) {
       label: "Add to shelf",
       run: () =>
         void kit.run(async () => {
-          await shelfFetch(card.publisher, card.id, card.digest ?? "");
+          const staged = await shelfStage(card.publisher, card.id, card.digest ?? "");
+          const { inspection } = staged;
+          if (
+            inspection.installed ||
+            !inspection.available ||
+            inspection.outlook === "needs_approval" ||
+            inspection.missing.length > 0
+          ) {
+            review(staged);
+            return;
+          }
+          const installed = await cartridgeInstall(staged.path, null, {});
           await data.list.refresh();
           sfx.coin();
-          kit.toast(
-            `${card.title} is on your shelf. Signed by ${card.publisherName ?? "a key you trust"}.`,
-          );
+          if (installed.caProblem) kit.toast(installed.caProblem, true);
+          else
+            kit.toast(
+              `${card.title} is on your shelf. Signed by ${card.publisherName ?? "a key you trust"}.`,
+            );
         }),
     };
   } else if (card) {
     A = {
       label: "Look at it",
       run: () =>
-        void kit.run(async () => {
-          const staged = await shelfStage(
-            card.publisher,
-            card.id,
-            card.digest ?? "",
-          );
-          kit.setAdding({ ...staged, from: friend?.peer.name ?? null });
-          sfx.select();
-          kit.go("add");
-        }),
+        void kit.run(async () =>
+          review(await shelfStage(card.publisher, card.id, card.digest ?? "")),
+        ),
     };
   }
 
