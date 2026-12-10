@@ -47,7 +47,7 @@ id          = "sf3"                   # a plain name, stable across versions; no
 version     = "1.0.0"                 # semver; one version = one build (§8)
 title       = "Street Fighter III: 3rd Strike"
 description = "FBNeo netplay with sets and rotation."
-publisher_name = "player-one"         # optional, since 2.2: the name the signer goes by
+publisher_name = "player-one"         # optional, since 2.1.2: the name the signer goes by
 min_cabinet = "2.0.0"                 # oldest Cabinet that understands this cartridge
 platforms   = ["macos-aarch64", "macos-x86_64", "linux-x86_64", "windows-x86_64"]
 ```
@@ -67,8 +67,9 @@ platforms   = ["macos-aarch64", "macos-x86_64", "linux-x86_64", "windows-x86_64"
   Cabinet also remembers the name each trusted key goes by, from that key's installed cartridges, so
   a rename never frees it. A name belongs to one key: if another trusted key already has it, as the
   player's name for it or as the name it goes by (ignoring case), the cartridge is shown as claiming
-  that name with a different key and the player names it themselves. Unsigned cartridges' `publisher_name` is ignored. Cabinets before 2.2 refuse the
-  field, so a cartridge that sets it needs `min_cabinet = "2.2.0"`.
+  that name with a different key and the player names it themselves. Unsigned cartridges'
+  `publisher_name` is ignored. Cabinets before 2.1.2 refuse the field, so a cartridge that sets it
+  needs `min_cabinet = "2.1.2"`.
 
 ## 3. `[room]`
 

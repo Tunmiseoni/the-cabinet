@@ -9,8 +9,12 @@ here, so add the entry in the same change as the version bump.
 - **Add-ons.** A cartridge can now take add-ons: small packages of files (for example a costume or audio mod) that anyone can make for it. Add one under Settings → Cartridges → *the game* → Add-ons, switch it on or off, or get one from a friend's shelf. Add-ons hold files only, never programs, and each cartridge only takes the kinds of files it lists. An add-on belongs to one cartridge: two cartridges for the same game (say, from different publishers) each have their own.
 - **Add-ons in rooms.** The add-ons you have switched on are offered to everyone in your room, whether you host or join. Each friend sees "*name* offers *add-on*" and presses **Use** to fetch it and put it in their game for that session, or **Stop using** to take it out again. Nobody is forced to use one.
 - Add-ons are in the game only while you play through The Cabinet; outside it the game runs as usual.
+
+## 2.1.2 — 2026-12-10
+
 - **Fixed:** adding a friend's cartridge from a publisher you trust failed with "needs these settings first" or "approve them to install it" when the game needed a setting (like SF3's ROM folder) or asked for new privileged changes. It now opens the add screen so you can fill in the setting or approve the changes; it still adds in one step when nothing is needed.
 - **Cartridges say who made them.** A cartridge can now carry its maker's name, signed with their key. The first time you add one of their cartridges you see "Trust *name* and add" instead of having to make up a name for them (rename them any time in Settings → Publishers, which now has a **Rename** button and shows the name each publisher goes by). If a cartridge claims the name of someone you already trust, even one you renamed, but is signed with a different key, The Cabinet warns that it may not be them and asks you to name it yourself.
+- The list of special changes a cartridge asks for names the game's program by its file name instead of showing a raw `${setting:…}` path.
 
 ## 2.1.1 — 2026-12-08
 
