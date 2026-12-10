@@ -4,6 +4,12 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
+## 2.1.2 — 2026-12-10
+
+- **Fixed:** adding a friend's cartridge from a publisher you trust failed with "needs these settings first" or "approve them to install it" when the game needed a setting (like SF3's ROM folder) or asked for new privileged changes. It now opens the add screen so you can fill in the setting or approve the changes; it still adds in one step when nothing is needed.
+- **Cartridges say who made them.** A cartridge can now carry its maker's name, signed with their key. The first time you add one of their cartridges you see "Trust *name* and add" instead of having to make up a name for them (rename them any time in Settings → Publishers, which now has a **Rename** button and shows the name each publisher goes by). If a cartridge claims the name of someone you already trust, even one you renamed, but is signed with a different key, The Cabinet warns that it may not be them and asks you to name it yourself.
+- The list of special changes a cartridge asks for names the game's program by its file name instead of showing a raw `${setting:…}` path.
+
 ## 2.1.1 — 2026-12-08
 
 - When a game needs the helper installed, or installed again (it's missing, out of date, or hasn't approved what that game needs yet), The Cabinet now tells you as soon as you pick the game: the button on your shelf (or "Join their room" on a friend's shelf) becomes **Install helper** / **Reinstall helper**, and Settings → Helper names the game. Before, the room just failed with "not approved".

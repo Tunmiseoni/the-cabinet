@@ -85,6 +85,8 @@ function Review({
           item.entry.cartridge.id === inspection.id,
       )?.entry.settings ?? {},
   );
+  const claim = inspection.claim;
+  const claimed = claim && !claim.takenBy ? claim.name : null;
   const [name, setName] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
   const card = fromView(
@@ -97,8 +99,8 @@ function Review({
   const special = inspection.capabilityLines.length > 0;
 
   useEffect(() => {
-    if (standing === "unknown") nameRef.current?.focus();
-  }, [standing]);
+    if (standing === "unknown" && !claimed) nameRef.current?.focus();
+  }, [standing, claimed]);
 
   useScene(kit, {
     marquee: inspection.installed ? inspection.title : "New Cartridge",
@@ -139,9 +141,9 @@ function Review({
     A = null;
   } else if (standing === "unknown") {
     A = {
-      label: "Trust and add",
+      label: claimed ? `Trust ${claimed} and add` : "Trust and add",
       run: () => {
-        const trimmed = name.trim();
+        const trimmed = claimed ?? name.trim();
         if (!trimmed) {
           sfx.deny();
           kit.toast("Give the publisher a name first.", true);
@@ -228,7 +230,9 @@ function Review({
           ) : (
             <>
               <b>
-                {standing === "unsigned" ? "Nobody (unsigned)" : "Unknown publisher"}
+                {standing === "unsigned"
+                  ? "Nobody (unsigned)"
+                  : (claimed ?? "Unknown publisher")}
               </b>
               {inspection.trust.fingerprint && (
                 <span className="kfp">
@@ -242,14 +246,26 @@ function Review({
           )}
           <span>
             {standing === "unknown"
-              ? "You haven't trusted this key before."
+              ? claimed
+                ? `You haven't trusted ${claimed}'s key before.`
+                : "You haven't trusted this key before."
               : standing === "unsigned"
                 ? "No one vouches for this file."
                 : "A key you already trust."}
             {from ? ` Found on ${from}'s shelf` : " From a file"}, version{" "}
             {inspection.version}.
           </span>
-          {standing === "unknown" && (
+          {claim?.takenBy && (
+            <span className="kwarn">
+              It says it was made by {claim.name}, but the {claim.name} you
+              trust
+              {claim.takenBy.toLowerCase() !== claim.name.toLowerCase()
+                ? ` (you call them ${claim.takenBy})`
+                : ""}{" "}
+              signs with a different key. It may not be them.
+            </span>
+          )}
+          {standing === "unknown" && !claimed && (
             <label className="field">
               <span>Who made it?</span>
               <input
@@ -306,6 +322,11 @@ function Review({
           )}
         </div>
       </div>
+      {inspection.available && inspection.missing.length > 0 && (
+        <p className="addnote">
+          Fill in {inspection.missing.join(", ")} before adding it.
+        </p>
+      )}
       {inspection.available && inspection.settings.length > 0 && (
         <SettingsFields
           schema={inspection.settings}
@@ -315,7 +336,8 @@ function Review({
       )}
       {standing === "unknown" && (
         <p className="addnote">
-          Trust and add also trusts this key for other cartridges it signs.
+          Trust and add also trusts this key for other cartridges it signs
+          {claimed ? `; you can rename ${claimed} in Settings` : ""}.
           {special
             ? " Without trust it is added, but its special changes stay off."
             : ""}

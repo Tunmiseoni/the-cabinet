@@ -16,6 +16,8 @@ pub struct Manifest {
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub publisher_name: Option<String>,
     pub min_cabinet: Version,
     pub platforms: Vec<Platform>,
     #[serde(default)]

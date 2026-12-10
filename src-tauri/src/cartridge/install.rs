@@ -188,6 +188,9 @@ impl Installer<'_> {
             }
             Ok(())
         })?;
+        if let Err(err) = self.store.learn_names() {
+            log::warn!("could not record publishers' own names: {err}");
+        }
         if let Some(trust) = self.trust {
             if let Err(err) =
                 catrust::reconcile(self.store, &installed.cartridge, trust, true, self.now)

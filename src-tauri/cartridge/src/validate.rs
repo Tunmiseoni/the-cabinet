@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 pub const DETECTORS: [&str; 1] = ["retroarch"];
 pub const MAX_ID_LEN: usize = 64;
+pub const MAX_PUBLISHER_NAME_LEN: usize = 40;
 
 pub fn is_name(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -14,6 +15,14 @@ pub fn is_name(value: &str) -> bool {
         && bytes
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+}
+
+pub fn is_publisher_name(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed == value
+        && !trimmed.is_empty()
+        && trimmed.chars().count() <= MAX_PUBLISHER_NAME_LEN
+        && !trimmed.chars().any(char::is_control)
 }
 
 pub fn is_colour(value: &str) -> bool {
@@ -119,6 +128,13 @@ impl Check<'_> {
         }
         if manifest.title.trim().is_empty() {
             self.fail("title is empty");
+        }
+        if let Some(name) = &manifest.publisher_name {
+            if !is_publisher_name(name) {
+                self.fail(format!(
+                    "publisher_name \"{name}\" must be 1-{MAX_PUBLISHER_NAME_LEN} characters with no control characters or surrounding spaces"
+                ));
+            }
         }
         if manifest.platforms.is_empty() {
             self.fail("`platforms` is empty");

@@ -1,13 +1,16 @@
 use crate::cartridge::assets::HttpFetch;
 use crate::cartridge::catrust;
+use crate::cartridge::detect;
 use crate::cartridge::install::{self, Installer};
 use crate::cartridge::privileged;
-use crate::cartridge::registry::{CartridgeRef, Entry};
+use crate::cartridge::registry::{self, CartridgeRef, Entry};
 use crate::cartridge::room::RoomClient;
 use crate::cartridge::runtime::{HostOptions, JoinOptions, Me, Prepared, Session, SessionView};
 use crate::cartridge::shelf::Peer;
 use crate::cartridge::store::{Installed, Store};
-use crate::cartridge::trust::{self, Approval, Grant, Outlook, PublisherView, TrustedPublisher};
+use crate::cartridge::trust::{
+    self, Approval, Claim, Grant, Outlook, PublisherView, TrustedPublisher,
+};
 use crate::commands::config::load_config;
 use crate::error::CommandResult;
 use crate::sync::MutexExt;
@@ -109,12 +112,14 @@ pub struct Inspection {
     pub digest: String,
     pub publisher: String,
     pub trust: PublisherView,
+    pub claim: Option<Claim>,
     pub platforms: Vec<Platform>,
     pub available: bool,
     pub capabilities: Capabilities,
     pub capability_lines: Vec<String>,
     pub outlook: Outlook,
     pub settings: Vec<Setting>,
+    pub missing: Vec<String>,
     pub look: Option<Look>,
     pub installed: bool,
 }
@@ -129,18 +134,26 @@ pub(crate) fn inspect_file(app: &AppHandle, path: &Path) -> crate::error::Result
     let manifest = inspected.manifest;
     let cartridge = CartridgeRef::new(inspected.publisher.as_ref(), &manifest.id);
     let publisher = inspected.publisher.as_ref();
-    let (installed, trust, outlook) = with_store(app, |store| {
+    let (installed, trust, claim, outlook, mut settings) = with_store(app, |store| {
         let registry = store.registry();
+        let entry = registry.entry(&cartridge);
         Ok((
-            registry
-                .entry(&cartridge)
-                .is_some_and(|entry| entry.held(&inspected.digest).is_some()),
+            entry.is_some_and(|entry| entry.held(&inspected.digest).is_some()),
             registry.publisher_view(publisher),
+            registry.claim(publisher, manifest.publisher_name.as_deref()),
             registry.outlook(&cartridge, publisher, &manifest.capabilities),
+            entry
+                .map(|entry| entry.settings.clone())
+                .unwrap_or_default(),
         ))
     })?;
+    let platform = Platform::current().filter(|platform| manifest.supports(*platform));
+    if let Some(platform) = platform {
+        detect::fill(&manifest, platform, &mut settings);
+    }
     Ok(Inspection {
-        available: Platform::current().is_some_and(|platform| manifest.supports(platform)),
+        available: platform.is_some(),
+        missing: registry::missing_required(&manifest, &settings),
         id: manifest.id,
         version: manifest.version,
         title: manifest.title,
@@ -148,6 +161,7 @@ pub(crate) fn inspect_file(app: &AppHandle, path: &Path) -> crate::error::Result
         digest: inspected.digest,
         publisher: cartridge.publisher,
         trust,
+        claim,
         platforms: manifest.platforms,
         capability_lines: trust::describe(&manifest.capabilities),
         outlook,
@@ -280,6 +294,7 @@ pub struct PublisherListed {
     pub fingerprint: String,
     pub name: String,
     pub trusted_at: u64,
+    pub goes_by: Option<String>,
 }
 
 #[tauri::command(async)]
@@ -293,6 +308,7 @@ pub fn cartridge_publishers(app: AppHandle) -> CommandResult<Vec<PublisherListed
                 fingerprint: publisher.key.fingerprint(),
                 name: publisher.name.clone(),
                 trusted_at: publisher.trusted_at,
+                goes_by: publisher.goes_by.clone(),
             })
             .collect())
     })?)

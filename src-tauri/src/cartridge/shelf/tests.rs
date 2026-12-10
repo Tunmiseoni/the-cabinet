@@ -340,7 +340,7 @@ fn signed_install(
         &cart,
         None,
         &Approval {
-            trust_publisher: trust.then(|| "Friend".to_string()),
+            trust_publisher: trust.then(|| format!("Friend {}", signer.publisher().fingerprint())),
             capabilities: false,
         },
     )
