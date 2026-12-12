@@ -47,6 +47,8 @@ pub struct AddonSlot {
     pub slot: String,
     pub label: String,
     pub extensions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

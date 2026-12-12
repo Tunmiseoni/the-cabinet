@@ -462,6 +462,14 @@ impl Check<'_> {
                     ));
                 }
             }
+            if let Some(scan) = &slot.scan {
+                self.template(&format!("{what}: scan"), scan, &["setting"]);
+                if !scan.starts_with("${setting:") {
+                    self.fail(format!(
+                        "{what}: scan must start with a ${{setting:...}} folder"
+                    ));
+                }
+            }
         }
     }
 

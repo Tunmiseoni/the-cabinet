@@ -232,6 +232,7 @@ target = { publisher = "960e64aa657ec69b", id = "ggst" }
             slot: "paks".to_string(),
             label: "Pak mods".to_string(),
             extensions: vec!["pak".to_string(), "sig".to_string()],
+            scan: None,
         }
     }
 

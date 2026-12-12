@@ -1,5 +1,8 @@
 import { open } from "@tauri-apps/plugin-dialog";
+import { useState } from "react";
 import {
+  addonFind,
+  addonImport,
   addonInspect,
   addonInstall,
   addonRemove,
@@ -12,7 +15,7 @@ import {
 import type { Kit } from "../kit";
 import { Seal } from "../parts";
 import { sfx } from "../sound";
-import type { Listed, SessionView } from "../types";
+import type { FoundFolder, Listed, SessionView } from "../types";
 
 function size(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024)
@@ -24,7 +27,9 @@ function size(bytes: number): string {
 export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
   const { publisher, id } = listed.entry.cartridge;
   const title = listed.title ?? id;
+  const [found, setFound] = useState<FoundFolder[] | null>(null);
   if (listed.addonSlots.length === 0) return null;
+  const scans = listed.addonSlots.some((slot) => slot.scan);
   const mine = (kit.data.addons.data ?? []).filter(
     (item) =>
       item.entry.target.publisher === publisher && item.entry.target.id === id,
@@ -59,6 +64,20 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
       kit.toast(`${inspection.title} is on. It goes into ${title} in your sessions.`);
     });
 
+  const look = () =>
+    void kit.run(async () => {
+      setFound(await addonFind(publisher, id));
+    });
+
+  const importFound = (slot: string, name: string) =>
+    void kit.run(async () => {
+      const entry = await addonImport(publisher, id, slot, name);
+      await refresh();
+      setFound(await addonFind(publisher, id));
+      sfx.coin();
+      kit.toast(`${entry.title} is on. It goes into ${title} in your sessions.`);
+    });
+
   return (
     <div className="form addons">
       <div className="line">
@@ -71,15 +90,61 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
             room.
           </span>
         </span>
-        <button
-          type="button"
-          className="pill"
-          disabled={kit.busy}
-          onClick={addFromFile}
-        >
-          Add from file
-        </button>
+        <span>
+          {scans && (
+            <button
+              type="button"
+              className="pill"
+              disabled={kit.busy}
+              onClick={look}
+            >
+              Find in game folder
+            </button>
+          )}{" "}
+          <button
+            type="button"
+            className="pill"
+            disabled={kit.busy}
+            onClick={addFromFile}
+          >
+            Add from file
+          </button>
+        </span>
       </div>
+      {found?.map((folder) => (
+        <div key={folder.slot} className="found">
+          <span className="quiet">
+            {folder.problem ??
+              (folder.found.length === 0
+                ? `No ${folder.label.toLowerCase()} in ${folder.folder}.`
+                : `In ${folder.folder}`)}
+          </span>
+          {folder.found.map((item) => (
+            <div key={item.name} className="line">
+              <span>
+                <b>{item.name}</b>
+                <span className="quiet">
+                  {" "}
+                  · {item.files.length} file{item.files.length === 1 ? "" : "s"}{" "}
+                  · {size(item.size)}
+                </span>
+              </span>
+              {item.added ? (
+                <span className="quiet">Added</span>
+              ) : (
+                <button
+                  type="button"
+                  className="pill"
+                  disabled={kit.busy}
+                  onClick={() => importFound(item.slot, item.name)}
+                >
+                  Add
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
       {mine.length === 0 && <span className="quiet">None yet.</span>}
       {mine.map(({ entry, trust }) => (
         <div key={entry.addon.publisher + entry.addon.id} className="addon">

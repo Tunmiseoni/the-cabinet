@@ -209,7 +209,18 @@ needs `min_cabinet = "2.2.0"` or later.
 slot       = "paks"
 label      = "Pak mods (costumes, audio)"
 extensions = ["pak", "sig", "utoc", "ucas"]
+scan       = "${setting:game_dir}/RED/Content/Paks/~mods"   # optional
 ```
+
+`scan` (optional) names the folder where the game's own mods already live, starting with a
+`${setting:...}` folder (only setting variables are allowed). The Cabinet lists what it finds there
+under the cartridge's add-ons (**Find in game folder**): each subfolder is one mod, and loose files
+at the top are grouped by their name before the extension; only files with the slot's extensions
+are taken, and folders whose name starts with `~` or `.` are skipped (a cartridge's own session
+folder belongs there). **Add** packs the mod as an unsigned add-on for this cartridge, titled with
+the folder's name, version `1.0.0`, with an id made of the name and a short hash of the files (so
+the same mod imported on two machines is the same add-on), and switches it on. The game folder is
+not changed.
 
 An add-on is one file, `<id>-<version>.addon`: the same zip envelope as a cartridge (content
 digest, `cartridge.sig` + `publisher.pub`), with `addon.toml` in place of `cartridge.toml` and its

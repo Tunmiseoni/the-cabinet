@@ -1,4 +1,5 @@
 use crate::cartridge::addons::{target_of, AddonEntry};
+use crate::cartridge::import::FoundFolder;
 use crate::cartridge::registry::CartridgeRef;
 use crate::cartridge::runtime::SessionView;
 use crate::cartridge::shelf::{self, Kind, Peer};
@@ -100,6 +101,30 @@ pub fn addon_inspect(app: AppHandle, path: PathBuf) -> CommandResult<AddonInspec
 pub fn addon_install(app: AppHandle, path: PathBuf) -> CommandResult<AddonEntry> {
     Ok(with_store(&app, |store| {
         store.install_addon(&path, crate::time::now_ms(), true)
+    })?)
+}
+
+#[tauri::command(async)]
+pub fn addon_find(
+    app: AppHandle,
+    publisher: String,
+    id: String,
+) -> CommandResult<Vec<FoundFolder>> {
+    let cartridge = CartridgeRef { publisher, id };
+    Ok(with_store(&app, |store| store.find_addons(&cartridge))?)
+}
+
+#[tauri::command(async)]
+pub fn addon_import(
+    app: AppHandle,
+    publisher: String,
+    id: String,
+    slot: String,
+    name: String,
+) -> CommandResult<AddonEntry> {
+    let cartridge = CartridgeRef { publisher, id };
+    Ok(with_store(&app, |store| {
+        store.import_addon(&cartridge, &slot, &name, crate::time::now_ms())
     })?)
 }
 

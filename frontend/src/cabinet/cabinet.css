@@ -418,4 +418,6 @@ button:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
 .addons .addon { display: flex; flex-direction: column; border-bottom: 1px solid rgba(255,255,255,.06); }
 .addons .addon .line { border-bottom: 0; padding: 4px 0; }
+.addons .found { display: flex; flex-direction: column; border-bottom: 1px solid rgba(255,255,255,.06); }
+.addons .found .line { border-bottom: 0; padding: 4px 0; }
 .room-addons { display: flex; flex-direction: column; margin: 8px 0; }

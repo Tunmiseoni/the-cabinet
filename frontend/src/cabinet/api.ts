@@ -4,6 +4,7 @@ import type {
   AddonInspection,
   AddonListed,
   Approval,
+  FoundFolder,
   HelperStatus,
   Inspection,
   Installed,
@@ -109,6 +110,16 @@ export const addonInspect = (path: string) =>
 
 export const addonInstall = (path: string) =>
   invoke<AddonEntry>("addon_install", { path });
+
+export const addonFind = (publisher: string, id: string) =>
+  invoke<FoundFolder[]>("addon_find", { publisher, id });
+
+export const addonImport = (
+  publisher: string,
+  id: string,
+  slot: string,
+  name: string,
+) => invoke<AddonEntry>("addon_import", { publisher, id, slot, name });
 
 export const addonSetEnabled = (
   publisher: string,

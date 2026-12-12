@@ -64,6 +64,23 @@ export interface AddonSlot {
   slot: string;
   label: string;
   extensions: string[];
+  scan?: string;
+}
+
+export interface FoundAddon {
+  slot: string;
+  name: string;
+  files: string[];
+  size: number;
+  added: boolean;
+}
+
+export interface FoundFolder {
+  slot: string;
+  label: string;
+  folder: string | null;
+  problem: string | null;
+  found: FoundAddon[];
 }
 
 export interface Listed {

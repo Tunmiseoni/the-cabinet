@@ -186,6 +186,8 @@ pub fn run() {
             commands::addons::addon_list,
             commands::addons::addon_inspect,
             commands::addons::addon_install,
+            commands::addons::addon_find,
+            commands::addons::addon_import,
             commands::addons::addon_set_enabled,
             commands::addons::addon_set_private,
             commands::addons::addon_remove,
