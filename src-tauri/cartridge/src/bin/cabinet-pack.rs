@@ -1,3 +1,4 @@
+use cabinet_cartridge::addon;
 use cabinet_cartridge::archive::{self, EXTENSION};
 use cabinet_cartridge::signature::{KeySigner, Signer, PASSWORD_ENV};
 use std::io::Write;
@@ -7,6 +8,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage:
   cabinet-pack pack <folder> [--out <file.cart>] [--key <secret.key>]
   cabinet-pack inspect <file.cart>
+  cabinet-pack pack-addon <folder> [--out <file.addon>] [--key <secret.key>]
+  cabinet-pack inspect-addon <file.addon>
   cabinet-pack keygen <secret.key> <publisher.pub>
 
 An encrypted secret key takes its password from CABINET_PACK_KEY_PASSWORD;
@@ -17,9 +20,11 @@ enum Command {
         source: PathBuf,
         out: Option<PathBuf>,
         key: Option<PathBuf>,
+        addon: bool,
     },
     Inspect {
         cart: PathBuf,
+        addon: bool,
     },
     Keygen {
         secret: PathBuf,
@@ -29,7 +34,7 @@ enum Command {
 
 fn parse(args: &[String]) -> Result<Command, String> {
     match args {
-        [command, source, rest @ ..] if command == "pack" => {
+        [command, source, rest @ ..] if command == "pack" || command == "pack-addon" => {
             let (mut out, mut key) = (None, None);
             let mut flags = rest.iter();
             while let Some(flag) = flags.next() {
@@ -44,11 +49,15 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 source: PathBuf::from(source),
                 out,
                 key,
+                addon: command == "pack-addon",
             })
         }
-        [command, cart] if command == "inspect" => Ok(Command::Inspect {
-            cart: PathBuf::from(cart),
-        }),
+        [command, cart] if command == "inspect" || command == "inspect-addon" => {
+            Ok(Command::Inspect {
+                cart: PathBuf::from(cart),
+                addon: command == "inspect-addon",
+            })
+        }
         [command, secret, public] if command == "keygen" => Ok(Command::Keygen {
             secret: PathBuf::from(secret),
             public: PathBuf::from(public),
@@ -87,21 +96,75 @@ fn publisher_line(publisher: Option<&cabinet_cartridge::Publisher>) -> String {
     }
 }
 
+fn signer(key: Option<PathBuf>) -> cabinet_cartridge::Result<Option<KeySigner>> {
+    match key {
+        Some(key) => Ok(Some(KeySigner::from_key_file(
+            &std::fs::read_to_string(&key)?,
+            password(),
+        )?)),
+        None => Ok(None),
+    }
+}
+
 fn run(command: Command) -> cabinet_cartridge::Result<()> {
     match command {
-        Command::Pack { source, out, key } => {
+        Command::Pack {
+            source,
+            out,
+            key,
+            addon: true,
+        } => {
+            let text = std::fs::read_to_string(source.join(addon::MANIFEST_PATH))?;
+            let manifest = addon::AddonManifest::parse(&text)?;
+            let out = out.unwrap_or_else(|| {
+                PathBuf::from(format!(
+                    "{}-{}.{}",
+                    manifest.id,
+                    manifest.version,
+                    addon::EXTENSION
+                ))
+            });
+            let signer = signer(key)?;
+            let packed = addon::pack(
+                &source,
+                &out,
+                signer.as_ref().map(|signer| signer as &dyn Signer),
+            )?;
+            println!("packed {}", out.display());
+            println!("id {}", packed.manifest.id);
+            println!("version {}", packed.manifest.version);
+            println!(
+                "target {} by {} (slot {})",
+                packed.manifest.target.id, packed.manifest.target.publisher, packed.manifest.slot
+            );
+            println!("digest {}", packed.digest);
+            println!("{}", publisher_line(packed.publisher.as_ref()));
+        }
+        Command::Inspect { cart, addon: true } => {
+            let inspected = addon::inspect(&cart)?;
+            println!("id {}", inspected.manifest.id);
+            println!("version {}", inspected.manifest.version);
+            println!(
+                "target {} by {} (slot {})",
+                inspected.manifest.target.id,
+                inspected.manifest.target.publisher,
+                inspected.manifest.slot
+            );
+            println!("digest {}", inspected.digest);
+            println!("{}", publisher_line(inspected.publisher.as_ref()));
+            for entry in &inspected.entries {
+                println!("{}  {}  {}", entry.sha256, entry.size, entry.path);
+            }
+        }
+        Command::Pack {
+            source, out, key, ..
+        } => {
             let manifest_text = std::fs::read_to_string(source.join("cartridge.toml"))?;
             let manifest = cabinet_cartridge::Manifest::parse(&manifest_text, None)?;
             let out = out.unwrap_or_else(|| {
                 PathBuf::from(format!("{}-{}.{EXTENSION}", manifest.id, manifest.version))
             });
-            let signer = match key {
-                Some(key) => Some(KeySigner::from_key_file(
-                    &std::fs::read_to_string(&key)?,
-                    password(),
-                )?),
-                None => None,
-            };
+            let signer = signer(key)?;
             let packed = archive::pack(
                 &source,
                 &out,
@@ -113,7 +176,7 @@ fn run(command: Command) -> cabinet_cartridge::Result<()> {
             println!("digest {}", packed.digest);
             println!("{}", publisher_line(packed.publisher.as_ref()));
         }
-        Command::Inspect { cart } => {
+        Command::Inspect { cart, .. } => {
             let inspected = archive::inspect(&cart, None)?;
             println!("id {}", inspected.manifest.id);
             println!("version {}", inspected.manifest.version);

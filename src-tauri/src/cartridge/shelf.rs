@@ -3,7 +3,7 @@ use super::room::{Phase, Room};
 use super::store::Store;
 use crate::beacon::Handler;
 use cabinet_cartridge::manifest::{LateJoin, Look};
-use cabinet_cartridge::{archive, Version};
+use cabinet_cartridge::{addon, archive, Version};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -15,6 +15,53 @@ use tiny_http::{Header, Method, Request, Response, StatusCode};
 pub const PROTOCOL: u32 = 1;
 const SHELF_PATH: &str = "/v2/shelf";
 const CART_PREFIX: &str = "/v2/cart/";
+const ADDON_PREFIX: &str = "/v2/addon/";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Cartridge,
+    Addon,
+}
+
+impl Kind {
+    fn prefix(self) -> &'static str {
+        match self {
+            Kind::Cartridge => CART_PREFIX,
+            Kind::Addon => ADDON_PREFIX,
+        }
+    }
+
+    fn noun(self) -> &'static str {
+        match self {
+            Kind::Cartridge => "cartridge",
+            Kind::Addon => "add-on",
+        }
+    }
+
+    fn digest_of(self, path: &Path) -> Result<String, String> {
+        match self {
+            Kind::Cartridge => archive::inspect(path, None)
+                .map(|inspected| inspected.digest)
+                .map_err(|err| err.to_string()),
+            Kind::Addon => addon::inspect(path)
+                .map(|inspected| inspected.digest)
+                .map_err(|err| err.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddonAdvert {
+    pub publisher: String,
+    pub id: String,
+    pub title: String,
+    pub version: Version,
+    pub digest: String,
+    pub size: u64,
+    pub target: CartridgeRef,
+    pub slot: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +114,29 @@ pub struct ShelfReply {
     pub items: Vec<Advert>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<OpenRoom>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addons: Vec<AddonAdvert>,
+}
+
+pub fn addon_adverts(store: &Store) -> Vec<AddonAdvert> {
+    store
+        .registry()
+        .addons
+        .iter()
+        .filter(|entry| store.shareable_addon(&entry.digest).is_some())
+        .map(|entry| AddonAdvert {
+            publisher: entry.addon.publisher.clone(),
+            id: entry.addon.id.clone(),
+            title: entry.title.clone(),
+            version: entry.version.clone(),
+            digest: entry.digest.clone(),
+            size: std::fs::metadata(store.addon_archive(&entry.digest))
+                .map(|meta| meta.len())
+                .unwrap_or(entry.size),
+            target: entry.target.clone(),
+            slot: entry.slot.clone(),
+        })
+        .collect()
 }
 
 pub fn adverts(store: &Store) -> Vec<Advert> {
@@ -119,6 +189,7 @@ pub fn valid_digest(digest: &str) -> bool {
 pub trait Source: Send + Sync {
     fn reply(&self) -> ShelfReply;
     fn archive(&self, digest: &str) -> Option<PathBuf>;
+    fn addon_archive(&self, digest: &str) -> Option<PathBuf>;
 }
 
 pub fn handler(source: Arc<dyn Source>) -> Handler {
@@ -139,13 +210,23 @@ fn handle(source: &dyn Source, request: Request) {
         );
         return;
     }
-    let digest = path.strip_prefix(CART_PREFIX).unwrap_or("");
+    let (kind, digest) = match path.strip_prefix(ADDON_PREFIX) {
+        Some(digest) => (Kind::Addon, digest),
+        None => (
+            Kind::Cartridge,
+            path.strip_prefix(CART_PREFIX).unwrap_or(""),
+        ),
+    };
     let file = valid_digest(digest)
-        .then(|| source.archive(digest))
+        .then(|| match kind {
+            Kind::Cartridge => source.archive(digest),
+            Kind::Addon => source.addon_archive(digest),
+        })
         .flatten()
         .and_then(|archive| File::open(archive).ok());
     let Some(file) = file else {
-        let _ = request.respond(refusal(404, "this Cabinet does not share that cartridge"));
+        let message = format!("this Cabinet does not share that {}", kind.noun());
+        let _ = request.respond(refusal(404, &message));
         return;
     };
     let _ = serve_file(request, file);
@@ -297,7 +378,20 @@ pub struct Offer {
     pub holders: Vec<Peer>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddonOffer {
+    #[serde(flatten)]
+    pub advert: AddonAdvert,
+    pub holders: Vec<Peer>,
+}
+
 pub fn browse(peers: &[Peer]) -> (Vec<Offer>, Vec<Looked>) {
+    let (offers, _, looked) = browse_all(peers);
+    (offers, looked)
+}
+
+pub fn browse_all(peers: &[Peer]) -> (Vec<Offer>, Vec<AddonOffer>, Vec<Looked>) {
     let replies: Vec<(Peer, Result<ShelfReply, String>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = peers
             .iter()
@@ -316,7 +410,38 @@ pub fn browse(peers: &[Peer]) -> (Vec<Offer>, Vec<Looked>) {
             room: reply.as_ref().ok().and_then(|reply| reply.room.clone()),
         })
         .collect();
-    (merge(replies), looked)
+    let addons = merge_addons(&replies);
+    (merge(replies), addons, looked)
+}
+
+fn merge_addons(replies: &[(Peer, Result<ShelfReply, String>)]) -> Vec<AddonOffer> {
+    let mut offers: BTreeMap<String, AddonOffer> = BTreeMap::new();
+    for (peer, reply) in replies {
+        let Ok(reply) = reply else {
+            continue;
+        };
+        for advert in &reply.addons {
+            if !valid_digest(&advert.digest) {
+                continue;
+            }
+            let offer = offers
+                .entry(advert.digest.clone())
+                .or_insert_with(|| AddonOffer {
+                    advert: advert.clone(),
+                    holders: Vec::new(),
+                });
+            if !offer.holders.contains(peer) {
+                offer.holders.push(peer.clone());
+            }
+        }
+    }
+    let mut offers: Vec<AddonOffer> = offers.into_values().collect();
+    offers.sort_by(|a, b| {
+        (&a.advert.target, &a.advert.title, &a.advert.publisher)
+            .cmp(&(&b.advert.target, &b.advert.title, &b.advert.publisher))
+            .then_with(|| b.advert.version.cmp(&a.advert.version))
+    });
+    offers
 }
 
 fn merge(replies: Vec<(Peer, Result<ShelfReply, String>)>) -> Vec<Offer> {
@@ -391,8 +516,18 @@ pub fn updates(
 }
 
 pub fn download(holders: &[Peer], digest: &str, dest: &Path) -> crate::error::Result<()> {
+    download_kind(Kind::Cartridge, holders, digest, dest)
+}
+
+pub fn download_kind(
+    kind: Kind,
+    holders: &[Peer],
+    digest: &str,
+    dest: &Path,
+) -> crate::error::Result<()> {
+    let noun = kind.noun();
     if !valid_digest(digest) {
-        return Err(format!("{digest} is not a cartridge digest").into());
+        return Err(format!("{digest} is not a {noun} digest").into());
     }
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
@@ -402,22 +537,19 @@ pub fn download(holders: &[Peer], digest: &str, dest: &Path) -> crate::error::Re
     let mut total: Option<u64> = None;
     let mut problems = Vec::new();
     for peer in holders {
-        match fetch_from(peer, digest, &partial, &mut total) {
+        match fetch_from(kind, peer, digest, &partial, &mut total) {
             Ok(()) => {
-                let inspected = archive::inspect(&partial, None);
-                match inspected {
-                    Ok(inspected) if inspected.digest == digest => {
+                match kind.digest_of(&partial) {
+                    Ok(got) if got == digest => {
                         std::fs::rename(&partial, dest)?;
                         return Ok(());
                     }
-                    Ok(inspected) => problems.push(format!(
-                        "{} sent a different cartridge ({})",
+                    Ok(got) => problems.push(format!(
+                        "{} sent a different {noun} ({})",
                         peer.name,
-                        &inspected.digest[..12]
+                        &got[..12]
                     )),
-                    Err(err) => {
-                        problems.push(format!("{} sent a broken cartridge: {err}", peer.name))
-                    }
+                    Err(err) => problems.push(format!("{} sent a broken {noun}: {err}", peer.name)),
                 }
                 let _ = std::fs::remove_file(&partial);
                 total = None;
@@ -434,14 +566,15 @@ pub fn download(holders: &[Peer], digest: &str, dest: &Path) -> crate::error::Re
     }
     let _ = std::fs::remove_file(&partial);
     Err(if problems.is_empty() {
-        "nobody online holds that cartridge".to_string()
+        format!("nobody online holds that {noun}")
     } else {
-        format!("could not fetch the cartridge: {}", problems.join("; "))
+        format!("could not fetch the {noun}: {}", problems.join("; "))
     }
     .into())
 }
 
 fn fetch_from(
+    kind: Kind,
     peer: &Peer,
     digest: &str,
     partial: &Path,
@@ -456,8 +589,11 @@ fn fetch_from(
     if total.is_some_and(|total| offset >= total) {
         return Ok(());
     }
-    let mut request = agent(crate::constants::SHELF_DOWNLOAD_TIMEOUT)
-        .get(format!("{}{CART_PREFIX}{digest}", peer.base()));
+    let mut request = agent(crate::constants::SHELF_DOWNLOAD_TIMEOUT).get(format!(
+        "{}{}{digest}",
+        peer.base(),
+        kind.prefix()
+    ));
     if offset > 0 {
         request = request.header("Range", format!("bytes={offset}-"));
     }

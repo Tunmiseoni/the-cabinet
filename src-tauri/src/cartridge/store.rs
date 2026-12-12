@@ -33,8 +33,8 @@ pub struct Installed {
 }
 
 pub struct Store {
-    root: PathBuf,
-    registry: Registry,
+    pub(super) root: PathBuf,
+    pub(super) registry: Registry,
 }
 
 impl Store {
@@ -122,7 +122,7 @@ impl Store {
             .ok_or_else(|| format!("{cartridge} has no active version").into())
     }
 
-    fn save(&self) -> crate::error::Result<()> {
+    pub(super) fn save(&self) -> crate::error::Result<()> {
         self.registry.save(&self.root.join(REGISTRY_FILE))
     }
 

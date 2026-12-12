@@ -14,7 +14,7 @@ use crate::cartridge::trust::{
 use crate::commands::config::load_config;
 use crate::error::CommandResult;
 use crate::sync::MutexExt;
-use cabinet_cartridge::manifest::{Capabilities, Look, Setting};
+use cabinet_cartridge::manifest::{AddonSlot, Capabilities, Look, Setting};
 use cabinet_cartridge::{archive, Platform, Version};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -220,6 +220,7 @@ pub struct Listed {
     pub title: Option<String>,
     pub look: Option<Look>,
     pub settings_schema: Vec<Setting>,
+    pub addon_slots: Vec<AddonSlot>,
 }
 
 #[tauri::command(async)]
@@ -242,6 +243,10 @@ pub fn cartridge_list(app: AppHandle) -> CommandResult<Vec<Listed>> {
                     grant: store.grant(entry),
                     title: manifest.as_ref().map(|manifest| manifest.title.clone()),
                     look: manifest.as_ref().and_then(|manifest| manifest.look.clone()),
+                    addon_slots: manifest
+                        .as_ref()
+                        .map(|manifest| manifest.addons.clone())
+                        .unwrap_or_default(),
                     settings_schema: manifest
                         .map(|manifest| manifest.settings)
                         .unwrap_or_default(),
@@ -492,6 +497,7 @@ pub fn cartridge_host(
             verify,
             log_dir: log_dir(&app)?,
             helper: privileged::system(),
+            shelf_port: local.port,
         },
         observer(&app),
     )?;
@@ -585,6 +591,7 @@ pub fn cartridge_join(
             port,
             log_dir: log_dir(&app)?,
             helper: privileged::system(),
+            shelf_port: local.port,
         },
         observer(&app),
     )?;

@@ -48,8 +48,8 @@ fn is_envelope(name: &str) -> bool {
     name == SIGNATURE_PATH || name == PUBLISHER_KEY_PATH
 }
 
-fn is_content(name: &str) -> bool {
-    name == MANIFEST_PATH || name.starts_with("files/")
+fn is_content(name: &str, manifest_path: &str) -> bool {
+    name == manifest_path || name.starts_with("files/")
 }
 
 fn read_text(reader: impl Read, name: &str) -> Result<String> {
@@ -80,7 +80,7 @@ fn check_bundled(manifest: &Manifest, present: &BTreeSet<String>) -> Result<()> 
     }
 }
 
-fn verify_envelope(
+pub(crate) fn verify_envelope(
     digest: &str,
     signature: Option<String>,
     key: Option<String>,
@@ -101,7 +101,15 @@ fn verify_envelope(
     }
 }
 
-pub fn inspect(path: &Path, cabinet: Option<&Version>) -> Result<Inspected> {
+pub(crate) struct Scan {
+    pub manifest_text: String,
+    pub entries: Vec<Entry>,
+    pub present: BTreeSet<String>,
+    pub signature: Option<String>,
+    pub key: Option<String>,
+}
+
+pub(crate) fn scan(path: &Path, manifest_path: &str) -> Result<Scan> {
     let file = File::open(path)
         .map_err(|err| invalid(format!("cannot open {}: {err}", path.display())))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|err| {
@@ -152,12 +160,12 @@ pub fn inspect(path: &Path, cabinet: Option<&Version>) -> Result<Inspected> {
             }
             continue;
         }
-        if !is_content(trimmed) {
+        if !is_content(trimmed, manifest_path) {
             return Err(invalid(format!(
-                "unexpected entry {trimmed} (only {MANIFEST_PATH}, {SIGNATURE_PATH}, {PUBLISHER_KEY_PATH} and files/ belong in a cartridge)"
+                "unexpected entry {trimmed} (only {manifest_path}, {SIGNATURE_PATH}, {PUBLISHER_KEY_PATH} and files/ belong here)"
             )));
         }
-        let (sha256, size) = if trimmed == MANIFEST_PATH {
+        let (sha256, size) = if trimmed == manifest_path {
             let text = read_text(entry, trimmed)?;
             let hashed = (digest::sha256_bytes(text.as_bytes()), text.len() as u64);
             manifest_text = Some(text);
@@ -181,17 +189,37 @@ pub fn inspect(path: &Path, cabinet: Option<&Version>) -> Result<Inspected> {
         });
     }
     let manifest_text =
-        manifest_text.ok_or_else(|| invalid(format!("{MANIFEST_PATH} is missing")))?;
-    let manifest = Manifest::parse(&manifest_text, cabinet)?;
-    check_bundled(&manifest, &present)?;
-    let digest =
-        digest::content_digest(entries.iter().map(|e| (e.path.as_str(), e.sha256.as_str())));
-    let publisher = verify_envelope(&digest, signature, key)?;
+        manifest_text.ok_or_else(|| invalid(format!("{manifest_path} is missing")))?;
     entries.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(Scan {
+        manifest_text,
+        entries,
+        present,
+        signature,
+        key,
+    })
+}
+
+impl Scan {
+    pub(crate) fn digest(&self) -> String {
+        digest::content_digest(
+            self.entries
+                .iter()
+                .map(|e| (e.path.as_str(), e.sha256.as_str())),
+        )
+    }
+}
+
+pub fn inspect(path: &Path, cabinet: Option<&Version>) -> Result<Inspected> {
+    let scan = scan(path, MANIFEST_PATH)?;
+    let manifest = Manifest::parse(&scan.manifest_text, cabinet)?;
+    check_bundled(&manifest, &scan.present)?;
+    let digest = scan.digest();
+    let publisher = verify_envelope(&digest, scan.signature, scan.key)?;
     Ok(Inspected {
         manifest,
         digest,
-        entries,
+        entries: scan.entries,
         publisher,
     })
 }
@@ -275,12 +303,26 @@ fn mark_tree_read_only(
 }
 
 pub fn unpack(path: &Path, dest: &Path, inspected: &Inspected) -> Result<()> {
+    unpack_entries(
+        path,
+        dest,
+        &inspected.entries,
+        &inspected.manifest.program_paths(),
+    )
+}
+
+pub(crate) fn unpack_entries(
+    path: &Path,
+    dest: &Path,
+    entries: &[Entry],
+    executables: &BTreeSet<&str>,
+) -> Result<()> {
     if dest.exists() {
         return Err(invalid(format!("{} already exists", dest.display())));
     }
     let partial = dest.with_extension("partial");
     remove_tree(&partial)?;
-    let result = unpack_into(path, &partial, inspected).and_then(|()| {
+    let result = unpack_into(path, &partial, entries, executables).and_then(|()| {
         fs::rename(&partial, dest).map_err(|err| {
             invalid(format!(
                 "cannot move the cartridge into {}: {err}",
@@ -294,9 +336,13 @@ pub fn unpack(path: &Path, dest: &Path, inspected: &Inspected) -> Result<()> {
     result
 }
 
-fn unpack_into(path: &Path, partial: &Path, inspected: &Inspected) -> Result<()> {
-    let expected: BTreeMap<&str, &Entry> = inspected
-        .entries
+fn unpack_into(
+    path: &Path,
+    partial: &Path,
+    entries: &[Entry],
+    executables: &BTreeSet<&str>,
+) -> Result<()> {
+    let expected: BTreeMap<&str, &Entry> = entries
         .iter()
         .map(|entry| (entry.path.as_str(), entry))
         .collect();
@@ -333,7 +379,7 @@ fn unpack_into(path: &Path, partial: &Path, inspected: &Inspected) -> Result<()>
     if written.len() != expected.len() {
         return Err(invalid("the archive changed since it was inspected"));
     }
-    mark_tree_read_only(partial, partial, &inspected.manifest.program_paths())?;
+    mark_tree_read_only(partial, partial, executables)?;
     Ok(())
 }
 
@@ -440,16 +486,34 @@ pub fn pack_with(
         .map_err(|err| invalid(format!("cannot read {}: {err}", manifest_path.display())))?;
     let manifest = Manifest::parse(&manifest_text, None)?;
 
+    let files = collect_content(source, MANIFEST_PATH)?;
+    let present: BTreeSet<String> = files.iter().map(|(relative, _)| relative.clone()).collect();
+    check_bundled(&manifest, &present)?;
+    if check_ca {
+        check_declared_ca(source, &manifest)?;
+    }
+    let (digest, publisher) = write_signed(&files, out, &manifest.program_paths(), signer)?;
+    Ok(Packed {
+        manifest,
+        digest,
+        publisher,
+    })
+}
+
+pub(crate) fn collect_content(
+    source: &Path,
+    manifest_path: &str,
+) -> Result<Vec<(String, PathBuf)>> {
     let mut files = Vec::new();
     collect_files(source, source, &mut files)?;
     let stray: Vec<_> = files
         .iter()
         .map(|(relative, _)| relative.as_str())
-        .filter(|relative| !is_content(relative))
+        .filter(|relative| !is_content(relative, manifest_path))
         .collect();
     if !stray.is_empty() {
         return Err(invalid(format!(
-            "only {MANIFEST_PATH} and files/ are packed; remove: {}",
+            "only {manifest_path} and files/ are packed; remove: {}",
             stray.join(", ")
         )));
     }
@@ -458,14 +522,17 @@ pub fn pack_with(
             return Err(invalid(format!("unsafe file name {relative:?}")));
         }
     }
-    let present: BTreeSet<String> = files.iter().map(|(relative, _)| relative.clone()).collect();
-    check_bundled(&manifest, &present)?;
-    if check_ca {
-        check_declared_ca(source, &manifest)?;
-    }
+    Ok(files)
+}
 
+pub(crate) fn write_signed(
+    files: &[(String, PathBuf)],
+    out: &Path,
+    executables: &BTreeSet<&str>,
+    signer: Option<&dyn Signer>,
+) -> Result<(String, Option<Publisher>)> {
     let mut hashed = Vec::new();
-    for (relative, path) in &files {
+    for (relative, path) in files {
         hashed.push((relative.clone(), digest::sha256_file(path)?));
     }
     let digest = digest::content_digest(hashed.iter().map(|(p, h)| (p.as_str(), h.as_str())));
@@ -473,20 +540,14 @@ pub fn pack_with(
     if let Some(signed) = &signed {
         signed.publisher.verify(&digest, &signed.signature)?;
     }
-
-    let executables = manifest.program_paths();
     let partial = out.with_extension("partial");
-    let result = write_zip(&partial, &files, &executables, signed.as_ref());
+    let result = write_zip(&partial, files, executables, signed.as_ref());
     let result = result.and_then(|()| fs::rename(&partial, out).map_err(Error::from));
     if result.is_err() {
         let _ = fs::remove_file(&partial);
     }
     result?;
-    Ok(Packed {
-        manifest,
-        digest,
-        publisher: signed.map(|signed| signed.publisher),
-    })
+    Ok((digest, signed.map(|signed| signed.publisher)))
 }
 
 fn write_zip(

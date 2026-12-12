@@ -34,7 +34,7 @@ Tauri does not cross-compile cleanly; each OS builds its own binary.
 | `scripts/dev.sh` | Run the app (Vite on `:1420` + Rust backend) |
 | `scripts/test.sh` | The local gate: frontend build, `cargo fmt --all --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -D warnings` |
 | `scripts/build.sh` | A production bundle for this OS |
-| `scripts/clean.sh` | Remove build output (`--deps` also removes `node_modules`) |
+| `scripts/clean.sh` | Remove build output (`--deps` also removes `node_modules`), then run `scripts/clean.sh` in each cartridge checked out under `cartridges/` that has one |
 
 The same gate runs on all three OSes in `.github/workflows/ci.yml`, which also installs the
 privileged helper as a real service on the Linux and Windows runners and runs its tests there.

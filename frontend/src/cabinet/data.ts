@@ -2,7 +2,13 @@ import { useMemo } from "react";
 import { getConfig, peersHealth } from "@/lib/api";
 import { useTauriEvent } from "@/lib/hooks";
 import { useInvoke } from "@/lib/query";
-import { cartridgeList, cartridgeSession, helperStatus, shelfBrowse } from "./api";
+import {
+  addonList,
+  cartridgeList,
+  cartridgeSession,
+  helperStatus,
+  shelfBrowse,
+} from "./api";
 import { fromListed, type Card } from "./model";
 import { SESSION_EVENT, type SessionView } from "./types";
 
@@ -17,6 +23,7 @@ export function useCabinetData() {
     pollMs: LIST_POLL_MS,
   });
   const shelf = useInvoke("shelf", shelfBrowse, { pollMs: SHELF_POLL_MS });
+  const addons = useInvoke("addons", addonList, { pollMs: LIST_POLL_MS });
   const session = useInvoke("session", cartridgeSession);
   const helper = useInvoke("helper", helperStatus, { pollMs: HELPER_POLL_MS });
   useTauriEvent<SessionView>(SESSION_EVENT, (next) => session.mutate(next));
@@ -51,7 +58,7 @@ export function useCabinetData() {
   const live =
     session.data && !session.data.ended ? session.data : null;
 
-  return { config, list, shelf, session, helper, live, cards, ping };
+  return { config, list, shelf, addons, session, helper, live, cards, ping };
 }
 
 export type CabinetData = ReturnType<typeof useCabinetData>;

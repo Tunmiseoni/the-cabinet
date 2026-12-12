@@ -6,6 +6,19 @@ use std::collections::BTreeSet;
 pub const DETECTORS: [&str; 1] = ["retroarch"];
 pub const MAX_ID_LEN: usize = 64;
 pub const MAX_PUBLISHER_NAME_LEN: usize = 40;
+pub const CODE_EXTENSIONS: [&str; 24] = [
+    "exe", "dll", "so", "dylib", "bat", "cmd", "com", "scr", "msi", "ps1", "sh", "py", "lua", "js",
+    "vbs", "asi", "sys", "jar", "app", "pkg", "deb", "rpm", "appimage", "reg",
+];
+
+pub fn is_data_extension(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 16
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && !CODE_EXTENSIONS.contains(&value)
+}
 
 pub fn is_name(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -426,6 +439,40 @@ impl Check<'_> {
         }
     }
 
+    fn addons(&mut self) {
+        let mut seen = BTreeSet::new();
+        for slot in &self.manifest.addons {
+            let what = format!("add-on slot \"{}\"", slot.slot);
+            if !is_name(&slot.slot) {
+                self.fail(format!("{what}: the name is not valid"));
+            }
+            if !seen.insert(slot.slot.as_str()) {
+                self.fail(format!("{what} is declared twice"));
+            }
+            if slot.label.trim().is_empty() {
+                self.fail(format!("{what}: the label is empty"));
+            }
+            if slot.extensions.is_empty() {
+                self.fail(format!("{what}: `extensions` is empty"));
+            }
+            for extension in &slot.extensions {
+                if !is_data_extension(extension) {
+                    self.fail(format!(
+                        "{what}: \"{extension}\" is not a data file extension (lowercase, no dot, not a program or script)"
+                    ));
+                }
+            }
+            if let Some(scan) = &slot.scan {
+                self.template(&format!("{what}: scan"), scan, &["setting"]);
+                if !scan.starts_with("${setting:") {
+                    self.fail(format!(
+                        "{what}: scan must start with a ${{setting:...}} folder"
+                    ));
+                }
+            }
+        }
+    }
+
     fn touch(&mut self, touch: &Touch) {
         if let Some(platforms) = &touch.platforms {
             self.platforms("a touch", platforms.iter().copied());
@@ -470,6 +517,7 @@ pub fn problems(manifest: &Manifest) -> Vec<String> {
     check.programs();
     check.assets_and_checks();
     check.capabilities(&manifest.capabilities);
+    check.addons();
     for touch in &manifest.touches {
         check.touch(touch);
     }

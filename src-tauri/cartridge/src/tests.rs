@@ -388,6 +388,32 @@ fn validates_settings() {
 }
 
 #[test]
+fn validates_the_addon_scan_folder() {
+    let slot = |scan: &str| {
+        format!(
+            "{TEST_MANIFEST}\n[[addons]]\nslot = \"paks\"\nlabel = \"Paks\"\nextensions = [\"pak\"]\nscan = \"{scan}\"\n"
+        )
+    };
+    let good = parse(&slot("${setting:scratch_dir}/mods")).unwrap();
+    assert_eq!(
+        good.addon_slot("paks").unwrap().scan.as_deref(),
+        Some("${setting:scratch_dir}/mods")
+    );
+    assert_problem(
+        &slot("${setting:nope}/mods"),
+        "setting \"nope\" is not declared",
+    );
+    assert_problem(
+        &slot("${data}/mods"),
+        "${data} variables are not allowed here",
+    );
+    assert_problem(
+        &slot("/mods/${setting:scratch_dir}"),
+        "scan must start with",
+    );
+}
+
+#[test]
 fn validates_assets_and_checks() {
     let both = format!(
         "{TEST_MANIFEST}\n[[assets]]\nid = \"a\"\nfile = \"files/a\"\n[assets.download.macos-aarch64]\nurl = \"https://x.test/a\"\nsha256 = \"{}\"\n",

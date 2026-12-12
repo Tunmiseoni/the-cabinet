@@ -25,6 +25,7 @@ import { fromListed } from "../model";
 import { Seal } from "../parts";
 import { sfx } from "../sound";
 import type { Listed } from "../types";
+import { CartridgeAddons } from "./Addons";
 import { cleaned, SettingsFields, type Values } from "./SettingsFields";
 
 type Section = "cartridges" | "publishers" | "helper" | "app" | "developer";
@@ -336,6 +337,8 @@ function CartridgeDetail({ kit, listed }: { kit: Kit; listed: Listed }) {
           </div>
         </div>
       )}
+
+      <CartridgeAddons kit={kit} listed={listed} />
 
       <label className="field check">
         <input

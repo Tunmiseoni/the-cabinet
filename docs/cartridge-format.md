@@ -11,7 +11,7 @@ protocol types; it has no Tauri dependency, so a cartridge repository can depend
 commit. Two public cartridges exist: the test cartridge in [`cartridges/test/`](../cartridges/test/)
 and the SF3 cartridge (`Tunmiseoni/the-cabinet-sf3-cartridge`).
 
-State at 2.1: everything below is implemented except the `wasm` program kind (reserved). The
+State at 2.2: everything below is implemented except the `wasm` program kind (reserved). The
 `bottle` trust store works on macOS (CrossOver) only.
 
 ## 1. The file
@@ -196,6 +196,56 @@ path   = "${asset:fbneo-core}"
 sha256 = "<hex>"
 ```
 
+### 6.3 `[[addons]]` — add-on slots
+
+A cartridge may take **add-ons**: signed packages of data files (a costume or audio mod, a ROM
+patch) that anyone can make for it. A slot names one kind of add-on and the file extensions it
+takes; the cartridge's own programs decide what to do with the files. Program and script
+extensions (`exe`, `dll`, `so`, `dylib`, `sh`, `lua`, `js`, …) are refused. A cartridge with slots
+needs `min_cabinet = "2.2.0"` or later.
+
+```toml
+[[addons]]
+slot       = "paks"
+label      = "Pak mods (costumes, audio)"
+extensions = ["pak", "sig", "utoc", "ucas"]
+scan       = "${setting:game_dir}/RED/Content/Paks/~mods"   # optional
+```
+
+`scan` (optional) names the folder where the game's own mods already live, starting with a
+`${setting:...}` folder (only setting variables are allowed). The Cabinet lists what it finds there
+under the cartridge's add-ons (**Find in game folder**): each subfolder is one mod, and loose files
+at the top are grouped by their name before the extension; only files with the slot's extensions
+are taken, and folders whose name starts with `~` or `.` are skipped (a cartridge's own session
+folder belongs there). **Add** packs the mod as an unsigned add-on for this cartridge, titled with
+the folder's name, version `1.0.0`, with an id made of the name and a short hash of the files (so
+the same mod imported on two machines is the same add-on), and switches it on. The game folder is
+not changed.
+
+An add-on is one file, `<id>-<version>.addon`: the same zip envelope as a cartridge (content
+digest, `cartridge.sig` + `publisher.pub`), with `addon.toml` in place of `cartridge.toml` and its
+payload under `files/`:
+
+```toml
+format  = 1
+id      = "goth-ky"
+version = "1.0.0"
+title   = "Goth Ky"
+description = "Black-and-silver Ky."          # optional
+slot    = "paks"
+target  = { publisher = "<fingerprint>", id = "ggst" }   # or publisher = "unsigned"
+```
+
+- An add-on has no programs, capabilities, settings or lifecycle, and every file must carry a
+  data extension; `cabinet-pack pack-addon` and the Cabinet both check this.
+- It installs only when its target cartridge is installed and that cartridge's active build
+  declares the slot, and only if every file carries one of the slot's extensions.
+- Its identity is `(publisher key, id)`; a newer build replaces the held one and keeps its on/off
+  and sharing choices. Add-ons from unknown publishers and unsigned add-ons install too, with the
+  publisher badge shown: they are data, and they are in the game only during sessions.
+- **Switched on** add-ons go into the player's own sessions and are offered to the room; any
+  member's offer can be used for that session by the others (§9). Nobody is made to use one.
+
 ## 7. Capabilities and footprint
 
 ### 7.1 `[capabilities]` — the privileged menu
@@ -310,7 +360,9 @@ Rules:
 5. **Old builds are allowed** when a room needs them.
 6. **The shelf** advertises every held, non-private `{id, version, digest, publisher}` at
    `GET /v2/shelf` and serves the file at `GET /v2/cart/<digest>` with byte ranges. A private
-   cartridge is still served to members of a room that uses it.
+   cartridge is still served to members of a room that uses it. Non-private add-ons are listed
+   under `addons` in the same reply (with their target and slot) and served at
+   `GET /v2/addon/<digest>`.
 
 ## 9. Runtime protocol (stdin/stdout, JSON lines)
 
@@ -321,10 +373,11 @@ Not part of the manifest; every `session` and `service` program implements it. T
 
 | `type` | Payload |
 |---|---|
-| `session.start` | `{ role: "host"\|"member", self: {id,name}, host: <member id>, members: [{id,name,address}], service: {address}?, settings: {...}, paths: {cartridge,data}, platform }`, always the first line |
+| `session.start` | `{ role: "host"\|"member", self: {id,name}, host: <member id>, members: [{id,name,address}], service: {address}?, settings: {...}, paths: {cartridge,data}, platform, addons?: [addon] }`, always the first line |
 | `room.changed` | `{ members: [...] }` |
 | `member.state` | `{ member_id, state }`: another member's published state (opaque) |
 | `join.request` | `{ member }`, only with `late_join = "ask"` |
+| `addons.changed` | `{ addons: [addon] }`: the session's add-ons changed (the player used or dropped one); only to cartridges that declare slots |
 | `action` | `{ id }`: the user pressed a cartridge button |
 | `stop` | `{}`: exit within the grace period |
 
@@ -338,6 +391,10 @@ Not part of the manifest; every `session` and `service` program implements it. T
 | `error` | `{ message, fatal }` |
 | `log` | `{ level, message }`, into the session log |
 
+An `addon` is `{ publisher, id, title, version, digest, slot, path }`, where `path` is the
+read-only folder holding the add-on's `files/` content; the program copies what it needs and
+removes it again when the session ends.
+
 Non-JSON stdout lines are logged at `info`; stderr is always logged. Member ids are the network
 provider's node ids (+ an instance suffix on a shared machine).
 
@@ -350,6 +407,9 @@ provider's node ids (+ an instance suffix on a shared machine).
 cd src-tauri
 cargo run -p cabinet-cartridge --bin cabinet-pack -- pack <folder> [--out <file.cart>] [--key <secret.key>]
 ```
+
+`cabinet-pack pack-addon <folder> [--out <file.addon>] [--key <secret.key>]` packs an add-on
+(`inspect-addon` shows one).
 
 `cabinet-pack` validates the manifest, checks every referenced file and certificate, computes the
 digest and writes the `.cart`; with `--key` (a Minisign secret key) it also writes `cartridge.sig` and

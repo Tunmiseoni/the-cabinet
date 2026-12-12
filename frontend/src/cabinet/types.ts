@@ -60,6 +60,29 @@ export interface Setting {
   detect: string | null;
 }
 
+export interface AddonSlot {
+  slot: string;
+  label: string;
+  extensions: string[];
+  scan?: string;
+}
+
+export interface FoundAddon {
+  slot: string;
+  name: string;
+  files: string[];
+  size: number;
+  added: boolean;
+}
+
+export interface FoundFolder {
+  slot: string;
+  label: string;
+  folder: string | null;
+  problem: string | null;
+  found: FoundAddon[];
+}
+
 export interface Listed {
   entry: Entry;
   trust: PublisherView;
@@ -67,6 +90,78 @@ export interface Listed {
   title: string | null;
   look: Look | null;
   settingsSchema: Setting[];
+  addonSlots: AddonSlot[];
+}
+
+export interface AddonEntry {
+  addon: CartridgeRef;
+  target: CartridgeRef;
+  title: string;
+  description: string | null;
+  slot: string;
+  version: string;
+  digest: string;
+  size: number;
+  enabled: boolean;
+  private: boolean;
+  addedAt: number;
+}
+
+export interface AddonListed {
+  entry: AddonEntry;
+  trust: PublisherView;
+  targetTitle: string | null;
+}
+
+export interface AddonInspection {
+  id: string;
+  version: string;
+  title: string;
+  description: string | null;
+  digest: string;
+  publisher: string;
+  trust: PublisherView;
+  target: CartridgeRef;
+  targetTitle: string | null;
+  slot: string;
+  size: number;
+  problem: string | null;
+  installed: boolean;
+}
+
+export interface AddonOffer {
+  publisher: string;
+  id: string;
+  title: string;
+  version: string;
+  digest: string;
+  size: number;
+  target: CartridgeRef;
+  slot: string;
+  holders: Peer[];
+  standing: Standing;
+  publisherName: string | null;
+  held: boolean;
+}
+
+export interface RoomAddon {
+  publisher: string;
+  id: string;
+  title: string;
+  version: string;
+  digest: string;
+  size: number;
+  port: number;
+}
+
+export interface ActiveAddon {
+  publisher: string;
+  id: string;
+  title: string;
+  version: string;
+  digest: string;
+  slot: string;
+  path: string;
 }
 
 export interface Inspection {
@@ -144,6 +239,7 @@ export interface Offer {
 export interface ShelfView {
   offers: Offer[];
   peers: Looked[];
+  addons: AddonOffer[];
 }
 
 export interface Staged {
@@ -159,6 +255,7 @@ export interface RoomMember {
   address: string;
   status: MemberStatus;
   message: string | null;
+  addons?: RoomAddon[];
 }
 
 export interface Room {
@@ -187,6 +284,7 @@ export interface SessionView {
   error: string | null;
   running: string[];
   ended: boolean;
+  addons: ActiveAddon[];
 }
 
 export interface HelperStatus {

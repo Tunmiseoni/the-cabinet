@@ -53,3 +53,7 @@ Thumbs.db
 *.swp
 .vscode/*
 !.vscode/extensions.json
+
+# Local checkouts of cartridge repositories (each is its own git repo); only the test cartridge is tracked
+/cartridges/*
+!/cartridges/test/

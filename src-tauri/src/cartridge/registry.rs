@@ -220,6 +220,8 @@ pub struct Registry {
     pub entries: Vec<Entry>,
     #[serde(default)]
     pub publishers: Vec<super::trust::TrustedPublisher>,
+    #[serde(default)]
+    pub addons: Vec<super::addons::AddonEntry>,
 }
 
 impl Registry {

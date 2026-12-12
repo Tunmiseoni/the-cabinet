@@ -4,6 +4,13 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
+## 2.2.0 — 2026-12-12
+
+- **Add-ons.** A cartridge can now take add-ons: small packages of files (for example a costume or audio mod) that anyone can make for it. Add one under Settings → Cartridges → *the game* → Add-ons, switch it on or off, or get one from a friend's shelf. Add-ons hold files only, never programs, and each cartridge only takes the kinds of files it lists. An add-on belongs to one cartridge: two cartridges for the same game (say, from different publishers) each have their own.
+- **Add-ons in rooms.** The add-ons you have switched on are offered to everyone in your room, whether you host or join. Each friend sees "*name* offers *add-on*" and presses **Use** to fetch it and put it in their game for that session, or **Stop using** to take it out again. Nobody is forced to use one.
+- Add-ons are in the game only while you play through The Cabinet; outside it the game runs as usual.
+- **Mods you already have.** A cartridge can point at the game's own mods folder: **Find in game folder** lists the mods there, and **Add** makes one an add-on in a click, ready to offer to your room. Your mods folder is left as it is.
+
 ## 2.1.2 — 2026-12-10
 
 - **Fixed:** adding a friend's cartridge from a publisher you trust failed with "needs these settings first" or "approve them to install it" when the game needed a setting (like SF3's ROM folder) or asked for new privileged changes. It now opens the add screen so you can fill in the setting or approve the changes; it still adds in one step when nothing is needed.

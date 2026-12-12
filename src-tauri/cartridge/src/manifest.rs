@@ -37,6 +37,18 @@ pub struct Manifest {
     pub capabilities: Capabilities,
     #[serde(default)]
     pub touches: Vec<Touch>,
+    #[serde(default)]
+    pub addons: Vec<AddonSlot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AddonSlot {
+    pub slot: String,
+    pub label: String,
+    pub extensions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -352,6 +364,10 @@ impl Manifest {
 
     pub fn setting(&self, key: &str) -> Option<&Setting> {
         self.settings.iter().find(|setting| setting.key == key)
+    }
+
+    pub fn addon_slot(&self, slot: &str) -> Option<&AddonSlot> {
+        self.addons.iter().find(|candidate| candidate.slot == slot)
     }
 
     pub fn asset(&self, id: &str) -> Option<&Asset> {

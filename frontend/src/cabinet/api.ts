@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AddonEntry,
+  AddonInspection,
+  AddonListed,
   Approval,
+  FoundFolder,
   HelperStatus,
   Inspection,
   Installed,
@@ -98,3 +102,46 @@ export const helperStatus = () => invoke<HelperStatus>("helper_status");
 export const helperInstall = () => invoke<HelperStatus>("helper_install");
 
 export const helperUninstall = () => invoke<HelperStatus>("helper_uninstall");
+
+export const addonList = () => invoke<AddonListed[]>("addon_list");
+
+export const addonInspect = (path: string) =>
+  invoke<AddonInspection>("addon_inspect", { path });
+
+export const addonInstall = (path: string) =>
+  invoke<AddonEntry>("addon_install", { path });
+
+export const addonFind = (publisher: string, id: string) =>
+  invoke<FoundFolder[]>("addon_find", { publisher, id });
+
+export const addonImport = (
+  publisher: string,
+  id: string,
+  slot: string,
+  name: string,
+) => invoke<AddonEntry>("addon_import", { publisher, id, slot, name });
+
+export const addonSetEnabled = (
+  publisher: string,
+  id: string,
+  enabled: boolean,
+) => invoke<void>("addon_set_enabled", { publisher, id, enabled });
+
+export const addonSetPrivate = (
+  publisher: string,
+  id: string,
+  isPrivate: boolean,
+) =>
+  invoke<void>("addon_set_private", { publisher, id, private: isPrivate });
+
+export const addonRemove = (publisher: string, id: string) =>
+  invoke<void>("addon_remove", { publisher, id });
+
+export const shelfFetchAddon = (digest: string) =>
+  invoke<AddonEntry>("shelf_fetch_addon", { digest });
+
+export const roomUseAddon = (digest: string) =>
+  invoke<SessionView>("room_use_addon", { digest });
+
+export const roomDropAddon = (digest: string) =>
+  invoke<SessionView>("room_drop_addon", { digest });

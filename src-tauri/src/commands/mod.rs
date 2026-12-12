@@ -1,6 +1,7 @@
 use crate::net::{self, Network, PeerHealth};
 use tauri::AppHandle;
 
+pub(crate) mod addons;
 pub(crate) mod cabinet;
 pub(crate) mod cartridge;
 pub(crate) mod config;

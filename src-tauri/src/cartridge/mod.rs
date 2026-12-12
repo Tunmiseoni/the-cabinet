@@ -1,3 +1,4 @@
+pub(crate) mod addons;
 pub(crate) mod assets;
 pub(crate) mod bottle;
 pub(crate) mod catrust;
@@ -6,6 +7,7 @@ pub(crate) mod detect;
 #[cfg(test)]
 pub(crate) mod echo;
 pub(crate) mod footprint;
+pub(crate) mod import;
 pub(crate) mod install;
 pub(crate) mod privileged;
 pub(crate) mod registry;
