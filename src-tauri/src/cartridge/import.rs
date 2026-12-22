@@ -1,11 +1,11 @@
-use super::addons::AddonEntry;
+use super::addons::{AddonEntry, Origin};
 use super::registry::CartridgeRef;
 use super::store::Store;
-use cabinet_cartridge::addon;
 use cabinet_cartridge::archive;
 use cabinet_cartridge::manifest::AddonSlot;
 use cabinet_cartridge::validate::MAX_ID_LEN;
 use cabinet_cartridge::vars::{self, Var};
+use cabinet_cartridge::{addon, Version};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -25,6 +25,8 @@ pub struct FoundAddon {
     pub files: Vec<String>,
     pub size: u64,
     pub added: bool,
+    /// Added before, but the folder's files have changed since: adding it again makes a new version.
+    pub changed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -126,6 +128,21 @@ fn addon_id(name: &str, hash: &str) -> String {
     format!("{slug}-{hash}")
 }
 
+/// The digest the files would have as an add-on's `files/` entries (`InspectedAddon::files_digest`).
+fn files_digest(files: &Group) -> crate::error::Result<String> {
+    let mut entries = Vec::new();
+    for (relative, path, _) in files {
+        let sha256 = cabinet_cartridge::digest::sha256_file(path)
+            .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+        entries.push((format!("{}/{relative}", archive::FILES_DIR), sha256));
+    }
+    Ok(cabinet_cartridge::digest::content_digest(
+        entries
+            .iter()
+            .map(|(path, sha256)| (path.as_str(), sha256.as_str())),
+    ))
+}
+
 fn hash_files(files: &Group) -> crate::error::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
@@ -209,11 +226,11 @@ impl Store {
                         Ok(groups) => {
                             for (name, files) in groups {
                                 let size = files.iter().map(|(_, _, size)| size).sum();
-                                let added = self.registry().addons.iter().any(|entry| {
-                                    &entry.target == cartridge
-                                        && entry.slot == slot.slot
-                                        && entry.title == name
-                                        && entry.size == size
+                                let held = self.folder_addon(cartridge, &slot.slot, &name);
+                                let added = held.is_some();
+                                let changed = held.is_some_and(|entry| {
+                                    entry.size != size
+                                        || files_digest(&files).ok() != self.files_of(entry)
                                 });
                                 listing.found.push(FoundAddon {
                                     slot: slot.slot.clone(),
@@ -224,6 +241,7 @@ impl Store {
                                         .collect(),
                                     size,
                                     added,
+                                    changed,
                                 });
                             }
                         }
@@ -242,7 +260,32 @@ impl Store {
         Ok(out)
     }
 
-    /// Packs one found mod as an unsigned add-on for the cartridge and installs it switched on.
+    /// The add-on packed from the mod `name` in a slot's folder; an add-on imported before origins
+    /// were kept is matched by its title.
+    pub fn folder_addon(
+        &self,
+        cartridge: &CartridgeRef,
+        slot: &str,
+        name: &str,
+    ) -> Option<&AddonEntry> {
+        let mine = |entry: &&AddonEntry| &entry.target == cartridge && entry.slot == slot;
+        let addons = &self.registry().addons;
+        addons
+            .iter()
+            .filter(mine)
+            .find(|entry| matches!(&entry.origin, Origin::Folder { name: held } if held == name))
+            .or_else(|| {
+                addons.iter().filter(mine).find(|entry| {
+                    entry.origin == Origin::File
+                        && entry.publisher_key.is_none()
+                        && entry.title == name
+                })
+            })
+    }
+
+    /// Packs one found mod as an unsigned add-on for the cartridge and installs it switched on. A
+    /// mod added before keeps its id and on/off choice and gets the next version when its files
+    /// changed.
     pub fn import_addon(
         &mut self,
         cartridge: &CartridgeRef,
@@ -261,7 +304,25 @@ impl Store {
             .map_err(|err| format!("cannot read {}: {err}", folder.display()))?
             .remove(name)
             .ok_or_else(|| format!("{name} is no longer in {}", folder.display()))?;
-        let id = addon_id(name, &hash_files(&files)?);
+        let held = self.folder_addon(cartridge, slot_name, name).cloned();
+        if let Some(entry) = held.as_ref() {
+            if entry.size == files.iter().map(|(_, _, size)| size).sum::<u64>()
+                && Some(files_digest(&files)?) == self.files_of(entry)
+            {
+                return Ok(entry.clone());
+            }
+        }
+        let (id, version) = match held.as_ref() {
+            Some(entry) => (
+                entry.addon.id.clone(),
+                Version::new(
+                    entry.version.major,
+                    entry.version.minor,
+                    entry.version.patch + 1,
+                ),
+            ),
+            None => (addon_id(name, &hash_files(&files)?), Version::new(1, 0, 0)),
+        };
         let stage = self.root.join(IMPORT_DIR).join(&id);
         let _ = archive::remove_tree(&stage);
         let result = (|| {
@@ -276,7 +337,7 @@ impl Store {
             std::fs::write(
                 stage.join(addon::MANIFEST_PATH),
                 format!(
-                    "format = 1\nid = \"{id}\"\nversion = \"1.0.0\"\ntitle = {}\nslot = \"{}\"\ntarget = {{ publisher = \"{}\", id = \"{}\" }}\n",
+                    "format = 1\nid = \"{id}\"\nversion = \"{version}\"\ntitle = {}\nslot = \"{}\"\ntarget = {{ publisher = \"{}\", id = \"{}\" }}\n",
                     toml_string(name),
                     slot.slot,
                     cartridge.publisher,
@@ -285,7 +346,10 @@ impl Store {
             )?;
             let out = stage.with_extension(addon::EXTENSION);
             addon::pack(&stage, &out, None)?;
-            let entry = self.install_addon(&out, now, true);
+            let origin = Origin::Folder {
+                name: name.to_string(),
+            };
+            let entry = self.install_addon_from(&out, now, held.is_none(), origin);
             let _ = std::fs::remove_file(&out);
             entry
         })();
@@ -374,6 +438,47 @@ mod tests {
             .import_addon(&game(), "paks", "Gone", NOW)
             .unwrap_err();
         assert!(err.to_string().contains("no longer in"), "{err}");
+    }
+
+    #[test]
+    fn adding_a_changed_mod_folder_again_makes_its_next_version() {
+        let scratch = Scratch::new("addon-reimport");
+        let mut store = store_with_game(&scratch, SCAN_SLOT);
+        let game_dir = scratch.path("game");
+        let mods = game_dir.join("mods");
+        write(&mods.join("Goth Ky/GothKy.pak"), b"pak");
+        let mut settings = Map::new();
+        settings.insert(
+            "game_dir".to_string(),
+            json!(game_dir.display().to_string()),
+        );
+        store.set_settings(&game(), settings).unwrap();
+        let first = store.import_addon(&game(), "paks", "Goth Ky", NOW).unwrap();
+        assert_eq!(first.version, Version::new(1, 0, 0));
+        assert_eq!(
+            first.origin,
+            Origin::Folder {
+                name: "Goth Ky".to_string()
+            }
+        );
+        store
+            .update_addon(&first.addon, |entry| entry.enabled = false)
+            .unwrap();
+
+        write(&mods.join("Goth Ky/GothKy.pak"), b"pak, fixed");
+        let found = store.find_addons(&game()).unwrap();
+        assert!(found[0].found[0].added);
+        assert!(found[0].found[0].changed);
+        let second = store
+            .import_addon(&game(), "paks", "Goth Ky", NOW + 1)
+            .unwrap();
+        assert_eq!(second.addon, first.addon);
+        assert_eq!(second.version, Version::new(1, 0, 1));
+        assert!(!second.enabled);
+        assert_eq!(second.earlier.len(), 1);
+        assert_eq!(second.earlier[0].digest, first.digest);
+        assert_eq!(store.registry().addons.len(), 1);
+        assert!(!store.find_addons(&game()).unwrap()[0].found[0].changed);
     }
 
     #[test]

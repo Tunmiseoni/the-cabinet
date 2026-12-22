@@ -462,7 +462,9 @@ pub fn cartridge_host(
     let local = local(&app, loopback.unwrap_or(false))?;
     let cartridge = CartridgeRef { publisher, id };
     let prepared = with_store(&app, |store| {
-        Prepared::from_store(store, &cartridge, None, platform()?)
+        let prepared = Prepared::from_store(store, &cartridge, None, platform()?)?;
+        store.mark_addons_used(&prepared.addons, crate::time::now_ms())?;
+        Ok(prepared)
     })?;
     let provider = local.provider.clone();
     let verify = Arc::new(move |member_id: &str, address: IpAddr| {
@@ -582,7 +584,10 @@ pub fn cartridge_join(
                 super::shelf::fetch_trusted_and_install(&prepare_app, &[holder], &room.digest)?;
             }
             with_store(&prepare_app, |store| {
-                Prepared::from_store(store, &cartridge, Some(&room.digest), platform)
+                let prepared =
+                    Prepared::from_store(store, &cartridge, Some(&room.digest), platform)?;
+                store.mark_addons_used(&prepared.addons, crate::time::now_ms())?;
+                Ok(prepared)
             })
         },
         local.me,

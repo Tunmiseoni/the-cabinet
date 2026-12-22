@@ -1366,6 +1366,13 @@ fn offered_addons_reach_the_room_and_the_games() {
             .is_some_and(|member| member.addons.len() == 1)
     });
     assert_eq!(offered.room.members[0].addons[0].digest, entry.digest);
+    let offer = &offered.room.members[0].addons[0];
+    let archive = bench.store.lock_or_recover().addon_archive(&entry.digest);
+    assert_eq!(
+        offer.package,
+        Some(std::fs::metadata(archive).unwrap().len())
+    );
+    assert_eq!(offer.files, entry.files);
     assert_eq!(offered.addons.len(), 1);
 
     bench
@@ -1381,13 +1388,57 @@ fn offered_addons_reach_the_room_and_the_games() {
             && public(view, "nMEMBER")["addons"] == json!([])
     });
     let active = bench.store.lock_or_recover().active_addon(&entry);
-    member.use_addon(active);
+    member.use_addon(active, entry.files.clone());
     eventually("the member's game to load the add-on", &host, |view| {
         public(view, "nMEMBER")["addons"] == json!(["ky"])
     });
     member.drop_addon(&entry.digest);
     eventually("the member's game to drop it", &host, |view| {
         public(view, "nMEMBER")["addons"] == json!([])
+    });
+    block_on(member.stop());
+    block_on(host.stop());
+}
+
+#[test]
+fn the_host_starts_only_once_everyone_uses_the_needed_addons() {
+    use crate::cartridge::addons::tests::{build_addon, SLOT};
+    let bench = bench("rt-needed", SLOT);
+    let file = build_addon(&bench.scratch, "ky", "1.0.0", "test", &[("Ky.pak", b"pak")]);
+    let entry = bench
+        .store
+        .lock_or_recover()
+        .install_addon(&file, 1, true)
+        .unwrap();
+    let host = bench.host("nHOST");
+    let offered = eventually("the host's offer in the room", &host, |view| {
+        view.room
+            .member("nHOST")
+            .is_some_and(|member| member.addons.len() == 1 && member.using.len() == 1)
+    });
+    let offer = offered.room.members[0].addons[0].clone();
+    bench
+        .store
+        .lock_or_recover()
+        .update_addon(&entry.addon, |entry| entry.enabled = false)
+        .unwrap();
+    let member = bench.join(&host, "nMEMBER", "friend").unwrap();
+    host.require_addon(offer.clone(), true);
+    eventually("the room to need the add-on", &host, |view| {
+        view.room.required.len() == 1 && view.room.member("nMEMBER").is_some()
+    });
+    let err = block_on(host.start()).unwrap_err();
+    assert!(err.contains("friend needs ky add-on"), "{err}");
+
+    let active = bench.store.lock_or_recover().active_addon(&entry);
+    member.use_addon(active, entry.files.clone());
+    eventually("the member to use it", &host, |view| {
+        view.room.missing().is_empty()
+    });
+    block_on(host.start()).unwrap();
+    host.require_addon(offer, false);
+    eventually("the room to drop the need", &host, |view| {
+        view.room.required.is_empty()
     });
     block_on(member.stop());
     block_on(host.stop());

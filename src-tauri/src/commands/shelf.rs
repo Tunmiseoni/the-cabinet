@@ -1,8 +1,6 @@
 use crate::beacon::{Beacon, Router};
 use crate::cartridge::registry::{CartridgeRef, Waiting, UNSIGNED};
-use crate::cartridge::shelf::{
-    self, AddonOffer, Looked, Offer, OpenRoom, Peer, ShelfReply, Source,
-};
+use crate::cartridge::shelf::{self, Looked, Offer, OpenRoom, Peer, ShelfReply, Source};
 use crate::cartridge::store::Installed;
 use crate::cartridge::trust::{Approval, Outlook, Standing};
 use crate::commands::cartridge::{
@@ -62,15 +60,33 @@ impl Source for AppSource {
                 .map(|session| session.view())
                 .filter(|view| view.role == Role::Host)
                 .and_then(|view| OpenRoom::of(&view.room)),
-            addons: with_store(&self.0, |store| Ok(shelf::addon_adverts(store)))
-                .unwrap_or_default(),
         }
     }
 
-    fn addon_archive(&self, digest: &str) -> Option<PathBuf> {
-        with_store(&self.0, |store| Ok(store.shareable_addon(digest)))
-            .ok()
-            .flatten()
+    fn addon_archive(&self, digest: &str, from: Option<IpAddr>) -> Option<PathBuf> {
+        let view = current_session(&self.0)?.view();
+        if view.ended {
+            return None;
+        }
+        let offered: Vec<String> = view
+            .room
+            .member(&view.me.id)
+            .map(|me| me.addons.iter().map(|offer| offer.digest.clone()).collect())
+            .unwrap_or_default();
+        let members: Vec<IpAddr> = view
+            .room
+            .members
+            .iter()
+            .filter(|member| member.id != view.me.id)
+            .filter_map(|member| member.address.parse().ok())
+            .collect();
+        with_store(&self.0, |store| {
+            Ok(shelf::servable_addon(
+                store, digest, &offered, &members, from,
+            ))
+        })
+        .ok()
+        .flatten()
     }
 
     fn archive(&self, digest: &str) -> Option<PathBuf> {
@@ -292,37 +308,11 @@ pub struct OfferView {
 pub struct ShelfView {
     pub offers: Vec<OfferView>,
     pub peers: Vec<Looked>,
-    pub addons: Vec<AddonOfferView>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AddonOfferView {
-    #[serde(flatten)]
-    pub offer: AddonOffer,
-    pub standing: Standing,
-    pub publisher_name: Option<String>,
-    pub held: bool,
 }
 
 #[tauri::command(async)]
 pub fn shelf_browse(app: AppHandle, hosts: Option<Vec<String>>) -> CommandResult<ShelfView> {
-    let (offers, addon_offers, looked) = shelf::browse_all(&peers(&app, hosts)?);
-    let addons = with_store(&app, |store| {
-        let registry = store.registry();
-        Ok(addon_offers
-            .into_iter()
-            .map(|offer| {
-                let trusted = registry.trusted(&offer.advert.publisher);
-                AddonOfferView {
-                    standing: standing(&offer.advert.publisher, trusted.is_some()),
-                    publisher_name: trusted.map(|trusted| trusted.name.clone()),
-                    held: store.addon_by_digest(&offer.advert.digest).is_some(),
-                    offer,
-                }
-            })
-            .collect())
-    })?;
+    let (offers, looked) = shelf::browse(&peers(&app, hosts)?);
     let offers = with_store(&app, |store| {
         let registry = store.registry();
         Ok(offers
@@ -348,7 +338,6 @@ pub fn shelf_browse(app: AppHandle, hosts: Option<Vec<String>>) -> CommandResult
     Ok(ShelfView {
         offers,
         peers: looked,
-        addons,
     })
 }
 

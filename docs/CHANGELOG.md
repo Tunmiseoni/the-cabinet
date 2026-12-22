@@ -4,6 +4,18 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
+## 2.3.0 — 2026-12-22
+
+- **Mod downloads pick up where they stopped.** If the connection drops, Tailscale goes off or you quit The Cabinet, the part already downloaded is kept and the download carries on from there next time. Big mods and cartridges are no longer cut off after 10 minutes.
+- **Downloads come from the fastest friend.** When several people in the room have the mod, The Cabinet downloads from whoever answers quickest and moves on to someone else if they drop out. If nobody can be reached it waits, and you can cancel at any time.
+- **Mods are shared only with your room.** Mods no longer appear on your shelf; your Cabinet sends them only to the people in your current room. "Share it" is now **Offer to my room**.
+- **No more duplicate mods.** The same mod offered by two people, even from differently named folders, shows once in the room, and if you already have the same files nothing is downloaded.
+- **Your mod library.** Settings → Cartridges → Add-ons shows where each mod came from, which version it replaced and when you last used it. When a mod in your game's mods folder changes, **Update** makes it the next version of the same mod instead of a second copy. Partly downloaded mods can be discarded, and **Clean up** removes mods you got from rooms that have been off and unused for 30 days (only when you press it).
+- **Get the room's mods before the match.** **Get all** downloads every mod offered in the room, one after another, with progress shown on each.
+- **Mods the room needs.** The host can mark mods as **Needed**; the room shows who is still missing them, and the game can't be started until everyone has them.
+- **Load order and conflicts.** Put your mods in the order they should load (↑/↓), and The Cabinet warns when two mods carry the same file; the lower one wins.
+- When someone in the room is on another version of The Cabinet, the room says so.
+
 ## 2.2.0 — 2026-12-12
 
 - **Add-ons.** A cartridge can now take add-ons: small packages of files (for example a costume or audio mod) that anyone can make for it. Add one under Settings → Cartridges → *the game* → Add-ons, switch it on or off, or get one from a friend's shelf. Add-ons hold files only, never programs, and each cartridge only takes the kinds of files it lists. An add-on belongs to one cartridge: two cartridges for the same game (say, from different publishers) each have their own.
