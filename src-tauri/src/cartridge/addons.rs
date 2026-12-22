@@ -6,6 +6,7 @@ use cabinet_cartridge::manifest::Manifest;
 use cabinet_cartridge::protocol::ActiveAddon;
 use cabinet_cartridge::{Publisher, Version};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const ADDONS_DIR: &str = "addons";
@@ -29,6 +30,61 @@ pub struct Earlier {
     pub version: Version,
     pub digest: String,
     pub added_at: u64,
+}
+
+/// Add-ons in the same slot that carry the same files; the later one in the list wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conflict {
+    pub slot: String,
+    pub titles: Vec<String>,
+    pub paths: Vec<String>,
+}
+
+fn relative_files(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in read.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            relative_files(&entry.path(), &format!("{prefix}{name}/"), out);
+        } else if kind.is_file() {
+            out.push(format!("{prefix}{name}"));
+        }
+    }
+}
+
+/// The files two or more of `addons` carry in the same slot, grouped by the add-ons involved.
+pub fn conflicts(addons: &[ActiveAddon]) -> Vec<Conflict> {
+    let mut owners: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for addon in addons {
+        let mut files = Vec::new();
+        relative_files(Path::new(&addon.path), "", &mut files);
+        for file in files {
+            let titles = owners.entry((addon.slot.clone(), file)).or_default();
+            if !titles.contains(&addon.title) {
+                titles.push(addon.title.clone());
+            }
+        }
+    }
+    let mut grouped: BTreeMap<(String, Vec<String>), Vec<String>> = BTreeMap::new();
+    for ((slot, path), titles) in owners {
+        if titles.len() > 1 {
+            grouped.entry((slot, titles)).or_default().push(path);
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|((slot, titles), paths)| Conflict {
+            slot,
+            titles,
+            paths,
+        })
+        .collect()
 }
 
 /// What a cleanup removed.
@@ -306,6 +362,28 @@ impl Store {
         })
     }
 
+    /// Moves the add-on one place earlier or later among its cartridge's add-ons, which is the
+    /// order sessions load them in.
+    pub fn move_addon(&mut self, addon: &CartridgeRef, up: bool) -> crate::error::Result<()> {
+        let addons = &mut self.registry.addons;
+        let index = addons
+            .iter()
+            .position(|entry| &entry.addon == addon)
+            .ok_or_else(|| format!("the add-on {addon} is not installed"))?;
+        let target = addons[index].target.clone();
+        let mut siblings = (0..addons.len()).filter(|other| addons[*other].target == target);
+        let other = if up {
+            siblings.rev().find(|other| *other < index)
+        } else {
+            siblings.find(|other| *other > index)
+        };
+        if let Some(other) = other {
+            addons.swap(index, other);
+            self.save()?;
+        }
+        Ok(())
+    }
+
     pub fn mark_addons_used(&mut self, used: &[ActiveAddon], now: u64) -> crate::error::Result<()> {
         if used.is_empty() {
             return Ok(());
@@ -519,6 +597,54 @@ pub(crate) mod tests {
             .map(|entry| entry.addon.id.as_str())
             .collect();
         assert_eq!(left, ["on", "used", "mine", "kept"]);
+    }
+
+    #[test]
+    fn finds_files_two_addons_both_carry_and_keeps_their_order() {
+        let scratch = Scratch::new("addon-conflicts");
+        let mut store = store_with_game(&scratch, SLOT);
+        let goth = build_addon(
+            &scratch,
+            "goth",
+            "1.0.0",
+            "game",
+            &[("Ky.pak", b"goth"), ("Hat.pak", b"h")],
+        );
+        let goth = store.install_addon(&goth, NOW, true).unwrap();
+        let blue = build_addon(&scratch, "blue", "1.0.0", "game", &[("Ky.pak", b"blue")]);
+        let blue = store.install_addon(&blue, NOW, true).unwrap();
+        let sol = build_addon(&scratch, "sol", "1.0.0", "game", &[("Sol.pak", b"sol")]);
+        store.install_addon(&sol, NOW, true).unwrap();
+        let manifest = store
+            .manifest(&store.active_digest(&game()).unwrap())
+            .unwrap();
+        let found = conflicts(&store.session_addons(&game(), &manifest));
+        assert_eq!(
+            found,
+            vec![Conflict {
+                slot: "paks".to_string(),
+                titles: vec!["goth add-on".to_string(), "blue add-on".to_string()],
+                paths: vec!["Ky.pak".to_string()],
+            }]
+        );
+
+        store.move_addon(&blue.addon, true).unwrap();
+        let order: Vec<String> = store
+            .session_addons(&game(), &manifest)
+            .into_iter()
+            .map(|addon| addon.id)
+            .collect();
+        assert_eq!(order, ["blue", "goth", "sol"]);
+        store.move_addon(&blue.addon, true).unwrap();
+        store.move_addon(&goth.addon, false).unwrap();
+        let order: Vec<String> = store
+            .session_addons(&game(), &manifest)
+            .into_iter()
+            .map(|addon| addon.id)
+            .collect();
+        assert_eq!(order, ["blue", "sol", "goth"]);
+        let reopened = Store::open(scratch.path("app")).unwrap();
+        assert_eq!(reopened.registry().addons, store.registry().addons);
     }
 
     #[test]

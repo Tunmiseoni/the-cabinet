@@ -52,9 +52,11 @@ fn room(late_join: LateJoin, max_members: u32) -> Room {
             message: None,
             public: Value::Null,
             addons: Vec::new(),
+            using: Vec::new(),
         }],
         message: None,
         revision: 0,
+        required: Vec::new(),
     }
 }
 
@@ -166,6 +168,7 @@ fn unchanged_updates_do_not_bump_the_revision() {
         message: None,
         public: Some(json!({"seat": 1})),
         addons: None,
+        using: None,
     };
     assert!(host.apply(&update));
     assert!(host.apply(&update));
@@ -177,6 +180,7 @@ fn unchanged_updates_do_not_bump_the_revision() {
         message: None,
         public: None,
         addons: None,
+        using: None,
     }));
 }
 
@@ -243,6 +247,7 @@ fn speaks_the_room_protocol_over_http() {
             message: None,
             public: Some(json!({"hello": "n2"})),
             addons: None,
+            using: None,
         })
         .unwrap();
     let polled = poll.join().unwrap().unwrap();
@@ -257,6 +262,7 @@ fn speaks_the_room_protocol_over_http() {
             message: None,
             public: None,
             addons: None,
+            using: None,
         })
         .unwrap_err();
     assert!(err.contains("not a member"), "{err}");
@@ -276,4 +282,47 @@ fn an_absent_host_is_reported_plainly() {
         .port();
     let err = RoomClient::new("127.0.0.1", free).hello().unwrap_err();
     assert!(err.contains("cannot reach the host"), "{err}");
+}
+
+#[test]
+fn a_member_using_the_same_files_has_the_needed_addon() {
+    let needed = |digest: &str, files: Option<&str>, title: &str| RoomAddon {
+        publisher: "unsigned".to_string(),
+        id: title.to_lowercase(),
+        title: title.to_string(),
+        version: "1.0.0".to_string(),
+        digest: digest.to_string(),
+        files: files.map(str::to_string),
+        size: 3,
+        package: None,
+        port: 0,
+    };
+    let mut room = room(LateJoin::Always, 4);
+    room.required = vec![
+        needed("d-ky", Some("f-ky"), "Ky"),
+        needed("d-sol", None, "Sol"),
+    ];
+    assert_eq!(
+        room.missing(),
+        vec![(
+            "player-one".to_string(),
+            vec!["Ky".to_string(), "Sol".to_string()]
+        )]
+    );
+    room.members[0].using = vec![
+        UsedAddon {
+            digest: "d-other".to_string(),
+            files: Some("f-ky".to_string()),
+        },
+        UsedAddon {
+            digest: "d-sol".to_string(),
+            files: None,
+        },
+    ];
+    assert!(room.missing().is_empty());
+    room.members[0].using[0].files = Some("f-else".to_string());
+    assert_eq!(
+        room.missing(),
+        vec![("player-one".to_string(), vec!["Ky".to_string()])]
+    );
 }

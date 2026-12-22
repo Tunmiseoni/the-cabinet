@@ -269,6 +269,7 @@ export interface RoomMember {
   status: MemberStatus;
   message: string | null;
   addons?: RoomAddon[];
+  using?: UsedAddon[];
 }
 
 export interface Room {
@@ -279,6 +280,18 @@ export interface Room {
   phase: Phase;
   members: RoomMember[];
   message: string | null;
+  required?: RoomAddon[];
+}
+
+export interface UsedAddon {
+  digest: string;
+  files?: string;
+}
+
+export interface Conflict {
+  slot: string;
+  titles: string[];
+  paths: string[];
 }
 
 export type Widget =

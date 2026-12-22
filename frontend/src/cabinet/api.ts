@@ -3,6 +3,7 @@ import type {
   AddonEntry,
   AddonPart,
   Cleaned,
+  Conflict,
   AddonInspection,
   AddonListed,
   Approval,
@@ -143,6 +144,21 @@ export const roomCancelAddon = (digest: string) =>
   invoke<void>("room_cancel_addon", { digest });
 
 export const addonParts = () => invoke<AddonPart[]>("addon_parts");
+
+export const roomMoveAddon = (digest: string, up: boolean) =>
+  invoke<SessionView>("room_move_addon", { digest, up });
+
+export const roomRequireAddon = (digest: string, needed: boolean) =>
+  invoke<void>("room_require_addon", { digest, needed });
+
+export const roomAddonConflicts = () =>
+  invoke<Conflict[]>("room_addon_conflicts");
+
+export const addonConflicts = (publisher: string, id: string) =>
+  invoke<Conflict[]>("addon_conflicts", { publisher, id });
+
+export const addonMove = (publisher: string, id: string, up: boolean) =>
+  invoke<void>("addon_move", { publisher, id, up });
 
 export const addonDropPart = (digest: string) =>
   invoke<void>("addon_drop_part", { digest });

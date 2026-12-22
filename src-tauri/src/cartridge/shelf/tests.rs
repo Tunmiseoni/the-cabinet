@@ -502,6 +502,7 @@ fn open_room(phase: Phase) -> Room {
         members: Vec::new(),
         message: None,
         revision: 1,
+        required: Vec::new(),
     }
 }
 

@@ -13,7 +13,12 @@ import {
   addonClean,
   addonDropPart,
   addonParts,
+  roomAddonConflicts,
   roomCancelAddon,
+  roomMoveAddon,
+  roomRequireAddon,
+  addonConflicts,
+  addonMove,
 } from "../api";
 import type { Kit } from "../kit";
 import { Seal } from "../parts";
@@ -21,6 +26,7 @@ import { sfx } from "../sound";
 import type {
   AddonEntry,
   AddonPart,
+  Conflict,
   FoundFolder,
   Listed,
   RoomAddon as RoomOffer,
@@ -67,10 +73,15 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
   const title = listed.title ?? id;
   const [found, setFound] = useState<FoundFolder[] | null>(null);
   const [parts, setParts] = useState<AddonPart[]>([]);
+  const [clashes, setClashes] = useState<Conflict[]>([]);
   useEffect(() => {
     void addonParts()
       .then(setParts)
       .catch(() => setParts([]));
+    if (listed.addonSlots.length === 0) return;
+    void addonConflicts(publisher, id)
+      .then(setClashes)
+      .catch(() => setClashes([]));
   }, [kit.data.addons.data]);
   if (listed.addonSlots.length === 0) return null;
   const stale = (kit.data.addons.data ?? []).filter(
@@ -224,7 +235,19 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
           </button>
         </div>
       ))}
-      {mine.map(({ entry, trust }) => (
+      {mine.length > 1 && (
+        <span className="quiet">
+          Switched-on add-ons load in this order; when two carry the same file,
+          the lower one wins.
+        </span>
+      )}
+      {clashes.map((clash) => (
+        <span key={clash.titles.join("|")} className="quiet">
+          {clash.titles.join(" and ")} both carry {clash.paths.slice(0, 3).join(", ")}
+          {clash.paths.length > 3 && ` and ${clash.paths.length - 3} more`}.
+        </span>
+      ))}
+      {mine.map(({ entry, trust }, index) => (
         <div key={entry.addon.publisher + entry.addon.id} className="addon">
           <div className="line">
             <span>
@@ -282,6 +305,38 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
               />
               Offer to my room
             </label>
+            {mine.length > 1 && (
+              <span>
+                <button
+                  type="button"
+                  className="pill"
+                  aria-label={`Load ${entry.title} earlier`}
+                  disabled={kit.busy || index === 0}
+                  onClick={() =>
+                    void kit.run(async () => {
+                      await addonMove(entry.addon.publisher, entry.addon.id, true);
+                      await refresh();
+                    })
+                  }
+                >
+                  ↑
+                </button>{" "}
+                <button
+                  type="button"
+                  className="pill"
+                  aria-label={`Load ${entry.title} later`}
+                  disabled={kit.busy || index === mine.length - 1}
+                  onClick={() =>
+                    void kit.run(async () => {
+                      await addonMove(entry.addon.publisher, entry.addon.id, false);
+                      await refresh();
+                    })
+                  }
+                >
+                  ↓
+                </button>
+              </span>
+            )}
             <button
               type="button"
               className="pill danger"
@@ -332,6 +387,10 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
   );
 }
 
+function sameAddon(a: { digest: string; files?: string }, b: RoomOffer) {
+  return a.digest === b.digest || (a.files !== undefined && a.files === b.files);
+}
+
 export function RoomAddons({
   kit,
   session,
@@ -342,6 +401,7 @@ export function RoomAddons({
   const { room, me } = session;
   const [parts, setParts] = useState<AddonPart[]>([]);
   const [fetching, setFetching] = useState<Set<string>>(new Set());
+  const [clashes, setClashes] = useState<Conflict[]>([]);
   const loadParts = () =>
     void addonParts()
       .then(setParts)
@@ -352,6 +412,33 @@ export function RoomAddons({
     const timer = window.setInterval(loadParts, 1000);
     return () => window.clearInterval(timer);
   }, [fetching]);
+  const inGame = session.addons.map((addon) => addon.digest).join(",");
+  useEffect(() => {
+    if (session.addons.length < 2) {
+      setClashes([]);
+      return;
+    }
+    void roomAddonConflicts()
+      .then(setClashes)
+      .catch(() => setClashes([]));
+  }, [inGame]);
+
+  const host = session.role === "host";
+  const needed = room.required ?? [];
+  const isNeeded = (offer: RoomOffer) =>
+    needed.some((item) => sameAddon(offer, item));
+  const myOffers =
+    room.members.find((member) => member.id === me.id)?.addons ?? [];
+  const missing = room.members
+    .map((member) => ({
+      name: member.name,
+      titles: needed
+        .filter(
+          (item) => !(member.using ?? []).some((used) => sameAddon(used, item)),
+        )
+        .map((item) => item.title),
+    }))
+    .filter((member) => member.titles.length > 0);
 
   const inUse = new Set(session.addons.map((addon) => addon.digest));
   const groups = new Map<
@@ -374,29 +461,59 @@ export function RoomAddons({
       .filter((item) => inUse.has(item.entry.digest))
       .map((item) => item.entry.files ?? item.entry.digest),
   );
-  const waiting = [...groups.entries()]
+  const rows = [...groups.entries()]
     .filter(
       ([key, group]) =>
         !usedFiles.has(key) &&
         !group.digests.some((digest) => inUse.has(digest)),
     )
-    .map(([, group]) => group);
-  if (session.ended || (session.addons.length === 0 && waiting.length === 0))
+    .map(([, group]) => {
+      const { offer, digests } = group;
+      const held = (kit.data.addons.data ?? []).find(
+        ({ entry }) =>
+          entry.addon.publisher === offer.publisher &&
+          entry.addon.id === offer.id &&
+          !digests.includes(entry.digest) &&
+          (offer.files === undefined || entry.files !== offer.files),
+      )?.entry;
+      const order = held ? newer(offer.version, held.version) : 0;
+      const note = !held
+        ? ""
+        : order > 0
+          ? ` · you have v${held.version}`
+          : order < 0
+            ? ` · older than yours (v${held.version})`
+            : " · differs from yours";
+      const label = !held
+        ? "Use"
+        : order > 0
+          ? "Update"
+          : order < 0
+            ? null
+            : "Use theirs";
+      return { ...group, note, label, needed: isNeeded(offer) };
+    })
+    .sort((a, b) => Number(b.needed) - Number(a.needed));
+  const gettable = rows.filter((row) => row.label !== null);
+  const neededHere = gettable.filter((row) => row.needed);
+  if (
+    session.ended ||
+    (session.addons.length === 0 && rows.length === 0 && needed.length === 0)
+  )
     return null;
   const restart =
     room.phase === "running"
       ? " The game loads add-ons when it starts, so restart it to see a new one."
       : "";
 
-  const use = async (offer: RoomOffer) => {
+  const fetchOne = async (offer: RoomOffer) => {
     setFetching((now) => new Set(now).add(offer.digest));
     try {
       kit.data.session.mutate(await roomUseAddon(offer.digest));
-      void kit.data.addons.refresh();
-      sfx.coin();
-      kit.toast(`${offer.title} is in your game.${restart}`);
+      return true;
     } catch (err) {
       kit.toast(String(err), true);
+      return false;
     } finally {
       setFetching((now) => {
         const next = new Set(now);
@@ -407,38 +524,172 @@ export function RoomAddons({
     }
   };
 
+  const use = async (offer: RoomOffer) => {
+    if (await fetchOne(offer)) {
+      void kit.data.addons.refresh();
+      sfx.coin();
+      kit.toast(`${offer.title} is in your game.${restart}`);
+    }
+  };
+
+  const getAll = async (list: typeof rows) => {
+    let got = 0;
+    for (const row of list) {
+      if (await fetchOne(row.offer)) got += 1;
+      else break;
+    }
+    void kit.data.addons.refresh();
+    if (got > 0) {
+      sfx.coin();
+      kit.toast(
+        `${got} add-on${got === 1 ? " is" : "s are"} in your game.${restart}`,
+      );
+    }
+  };
+
+  const needToggle = (offer: RoomOffer) =>
+    host && (
+      <label className="field check">
+        <input
+          type="checkbox"
+          checked={isNeeded(offer)}
+          disabled={kit.busy}
+          onChange={(event) =>
+            void kit.run(async () => {
+              await roomRequireAddon(offer.digest, event.target.checked);
+            })
+          }
+        />
+        Needed
+      </label>
+    );
+
   return (
     <div className="room-addons" aria-label="Add-ons">
+      {needed.length > 0 && (
+        <div className="line">
+          <span>
+            <b>The room needs</b>
+            <span className="quiet">
+              {" "}
+              · {needed.map((item) => item.title).join(", ")}
+              {missing.length > 0
+                ? ` · still missing: ${missing
+                    .map((member) => `${member.name} (${member.titles.join(", ")})`)
+                    .join("; ")}`
+                : " · everyone has them"}
+            </span>
+          </span>
+        </div>
+      )}
       {session.addons.length > 0 && (
         <div className="line">
           <span>
             <b>Add-ons in your game</b>
             <span className="quiet">
               {" "}
-              · {session.addons.map((addon) => addon.title).join(", ")}
+              · loaded in this order; when two carry the same file, the lower one wins
             </span>
           </span>
         </div>
       )}
-      {session.addons.map((addon) => (
-        <div key={addon.digest} className="line">
-          <span>{addon.title}</span>
-          <button
-            type="button"
-            className="pill"
-            disabled={kit.busy}
-            onClick={() =>
-              void kit.run(async () => {
-                kit.data.session.mutate(await roomDropAddon(addon.digest));
-                sfx.back();
-              })
-            }
-          >
-            Stop using
-          </button>
-        </div>
+      {session.addons.map((addon, index) => {
+        const offer = myOffers.find((mine) =>
+          sameAddon({ digest: addon.digest }, mine),
+        );
+        return (
+          <div key={addon.digest} className="line">
+            <span>{addon.title}</span>
+            <span>
+              {offer && needToggle(offer)}{" "}
+              {session.addons.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="pill"
+                    aria-label={`Load ${addon.title} earlier`}
+                    disabled={kit.busy || index === 0}
+                    onClick={() =>
+                      void kit.run(async () => {
+                        kit.data.session.mutate(
+                          await roomMoveAddon(addon.digest, true),
+                        );
+                      })
+                    }
+                  >
+                    ↑
+                  </button>{" "}
+                  <button
+                    type="button"
+                    className="pill"
+                    aria-label={`Load ${addon.title} later`}
+                    disabled={kit.busy || index === session.addons.length - 1}
+                    onClick={() =>
+                      void kit.run(async () => {
+                        kit.data.session.mutate(
+                          await roomMoveAddon(addon.digest, false),
+                        );
+                      })
+                    }
+                  >
+                    ↓
+                  </button>{" "}
+                </>
+              )}
+              <button
+                type="button"
+                className="pill"
+                disabled={kit.busy}
+                onClick={() =>
+                  void kit.run(async () => {
+                    kit.data.session.mutate(await roomDropAddon(addon.digest));
+                    sfx.back();
+                  })
+                }
+              >
+                Stop using
+              </button>
+            </span>
+          </div>
+        );
+      })}
+      {clashes.map((clash) => (
+        <span key={clash.titles.join("|")} className="quiet">
+          {clash.titles.join(" and ")} both carry {clash.paths.slice(0, 3).join(", ")}
+          {clash.paths.length > 3 && ` and ${clash.paths.length - 3} more`}; the
+          lower one in the list wins.
+        </span>
       ))}
-      {waiting.map(({ offer, names, digests }) => {
+      {gettable.length > 1 && (
+        <div className="line">
+          <span className="quiet">
+            Get them before the match, so nobody waits once it starts.
+          </span>
+          <span>
+            {neededHere.length > 0 && neededHere.length < gettable.length && (
+              <>
+                <button
+                  type="button"
+                  className="pill"
+                  disabled={kit.busy || fetching.size > 0}
+                  onClick={() => void getAll(neededHere)}
+                >
+                  Get the needed ones
+                </button>{" "}
+              </>
+            )}
+            <button
+              type="button"
+              className="pill"
+              disabled={kit.busy || fetching.size > 0}
+              onClick={() => void getAll(gettable)}
+            >
+              Get all {gettable.length}
+            </button>
+          </span>
+        </div>
+      )}
+      {rows.map(({ offer, names, digests, note, label, needed: wanted }) => {
         const downloading = fetching.has(offer.digest);
         const done = Math.max(
           0,
@@ -449,28 +700,6 @@ export function RoomAddons({
         const total = offer.package ?? offer.size;
         const percent =
           done > 0 ? Math.min(99, Math.floor((done / total) * 100)) : null;
-        const held = (kit.data.addons.data ?? []).find(
-          ({ entry }) =>
-            entry.addon.publisher === offer.publisher &&
-            entry.addon.id === offer.id &&
-            !digests.includes(entry.digest) &&
-            (offer.files === undefined || entry.files !== offer.files),
-        )?.entry;
-        const order = held ? newer(offer.version, held.version) : 0;
-        const note = !held
-          ? ""
-          : order > 0
-            ? ` · you have v${held.version}`
-            : order < 0
-              ? ` · older than yours (v${held.version})`
-              : " · differs from yours";
-        const label = !held
-          ? "Use"
-          : order > 0
-            ? "Update"
-            : order < 0
-              ? null
-              : "Use theirs";
         return (
           <div key={offer.digest} className="line">
             <span>
@@ -479,28 +708,32 @@ export function RoomAddons({
               <span className="quiet">
                 {" "}
                 v{offer.version} · {size(offer.size)}
+                {wanted && " · needed by the room"}
                 {note}
                 {percent !== null && ` · ${percent}% downloaded`}
               </span>
             </span>
-            {label === null ? null : downloading ? (
-              <button
-                type="button"
-                className="pill"
-                onClick={() => void roomCancelAddon(offer.digest)}
-              >
-                Cancel
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="pill"
-                disabled={kit.busy}
-                onClick={() => void use(offer)}
-              >
-                {percent !== null ? "Resume" : label}
-              </button>
-            )}
+            <span>
+              {needToggle(offer)}{" "}
+              {label === null ? null : downloading ? (
+                <button
+                  type="button"
+                  className="pill"
+                  onClick={() => void roomCancelAddon(offer.digest)}
+                >
+                  Cancel
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="pill"
+                  disabled={kit.busy || fetching.size > 0}
+                  onClick={() => void use(offer)}
+                >
+                  {percent !== null ? "Resume" : label}
+                </button>
+              )}
+            </span>
           </div>
         );
       })}

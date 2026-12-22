@@ -1,4 +1,4 @@
-use crate::cartridge::addons::{target_of, AddonEntry, Cleaned, Origin};
+use crate::cartridge::addons::{conflicts, target_of, AddonEntry, Cleaned, Conflict, Origin};
 use crate::cartridge::import::FoundFolder;
 use crate::cartridge::registry::CartridgeRef;
 use crate::cartridge::room::RoomAddon;
@@ -303,20 +303,75 @@ pub fn room_use_addon(app: AppHandle, digest: String) -> CommandResult<SessionVi
     let held = with_store(&app, |store| {
         Ok(store
             .addon_matching(&digest, files.as_deref())
-            .map(|entry| store.active_addon(entry)))
+            .map(|entry| (store.active_addon(entry), store.files_of(entry))))
     })?;
-    let active = match held {
-        Some(active) => active,
+    let (active, files) = match held {
+        Some(held) => held,
         None => {
             let entry = fetch_from_room(&app, &session, &offer, files.as_deref())?;
-            with_store(&app, |store| Ok(store.active_addon(&entry)))?
+            with_store(&app, |store| {
+                Ok((store.active_addon(&entry), entry.files.clone()))
+            })?
         }
     };
     with_store(&app, |store| {
         store.mark_addons_used(std::slice::from_ref(&active), crate::time::now_ms())
     })?;
-    session.use_addon(active);
+    session.use_addon(active, files);
     Ok(session.view())
+}
+
+#[tauri::command(async)]
+pub fn room_move_addon(app: AppHandle, digest: String, up: bool) -> CommandResult<SessionView> {
+    let session = current_session(&app).ok_or("no session is running")?;
+    session.move_addon(&digest, up);
+    Ok(session.view())
+}
+
+/// The host marks an add-on offered in the room as needed, or not.
+#[tauri::command(async)]
+pub fn room_require_addon(app: AppHandle, digest: String, needed: bool) -> CommandResult<()> {
+    let session = current_session(&app).ok_or("no session is running")?;
+    let view = session.view();
+    if view.role != cabinet_cartridge::protocol::Role::Host {
+        return Err("only the host chooses the room's add-ons".into());
+    }
+    let offer = view
+        .room
+        .members
+        .iter()
+        .flat_map(|member| &member.addons)
+        .chain(&view.room.required)
+        .find(|offer| offer.digest == digest)
+        .cloned()
+        .ok_or("nobody in the room offers that add-on")?;
+    session.require_addon(offer, needed);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn room_addon_conflicts(app: AppHandle) -> CommandResult<Vec<Conflict>> {
+    let session = current_session(&app).ok_or("no session is running")?;
+    Ok(conflicts(&session.view().addons))
+}
+
+#[tauri::command(async)]
+pub fn addon_conflicts(
+    app: AppHandle,
+    publisher: String,
+    id: String,
+) -> CommandResult<Vec<Conflict>> {
+    let cartridge = CartridgeRef { publisher, id };
+    Ok(with_store(&app, |store| {
+        let manifest = store.manifest(&store.active_digest(&cartridge)?)?;
+        Ok(conflicts(&store.session_addons(&cartridge, &manifest)))
+    })?)
+}
+
+#[tauri::command(async)]
+pub fn addon_move(app: AppHandle, publisher: String, id: String, up: bool) -> CommandResult<()> {
+    let addon = CartridgeRef { publisher, id };
+    Ok(with_store(&app, |store| store.move_addon(&addon, up))?)
 }
 
 #[tauri::command]

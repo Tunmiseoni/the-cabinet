@@ -58,6 +58,22 @@ pub struct RoomAddon {
     pub port: u16,
 }
 
+/// An add-on a member is using in this session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsedAddon {
+    pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<String>,
+}
+
+impl UsedAddon {
+    /// The same build, or the same files packed again.
+    pub fn is(&self, offer: &RoomAddon) -> bool {
+        self.digest == offer.digest || (self.files.is_some() && self.files == offer.files)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomMember {
@@ -72,6 +88,8 @@ pub struct RoomMember {
     pub public: Value,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addons: Vec<RoomAddon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub using: Vec<UsedAddon>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +114,9 @@ pub struct Room {
     #[serde(default)]
     pub message: Option<String>,
     pub revision: u64,
+    /// The add-ons the host marked as needed: the host starts only once every member uses them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required: Vec<RoomAddon>,
 }
 
 impl Room {
@@ -105,6 +126,22 @@ impl Room {
 
     pub fn member_mut(&mut self, id: &str) -> Option<&mut RoomMember> {
         self.members.iter_mut().find(|member| member.id == id)
+    }
+
+    /// Each member with the needed add-ons they are not using, by title.
+    pub fn missing(&self) -> Vec<(String, Vec<String>)> {
+        self.members
+            .iter()
+            .filter_map(|member| {
+                let titles: Vec<String> = self
+                    .required
+                    .iter()
+                    .filter(|needed| !member.using.iter().any(|used| used.is(needed)))
+                    .map(|needed| needed.title.clone())
+                    .collect();
+                (!titles.is_empty()).then(|| (member.name.clone(), titles))
+            })
+            .collect()
     }
 }
 
@@ -137,6 +174,8 @@ pub struct StateUpdate {
     pub public: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addons: Option<Vec<RoomAddon>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub using: Option<Vec<UsedAddon>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,6 +292,7 @@ impl RoomHost {
             message: None,
             public: Value::Null,
             addons: Vec::new(),
+            using: Vec::new(),
         };
         if !address.is_loopback() && !self.hooks.verify(&member.id, address) {
             return Err(JoinError::Unverified);
@@ -323,6 +363,9 @@ impl RoomHost {
                 }
                 if let Some(addons) = &update.addons {
                     member.addons = addons.clone();
+                }
+                if let Some(using) = &update.using {
+                    member.using = using.clone();
                 }
                 true
             }

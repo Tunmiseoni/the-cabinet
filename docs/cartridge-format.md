@@ -259,6 +259,13 @@ target  = { publisher = "<fingerprint>", id = "ggst" }   # or publisher = "unsig
   every request, and resumes with byte ranges after any drop. While nobody answers it waits; the
   part is kept (also across restarts) until it completes, is cancelled and resumed, or fails its
   digest check.
+- Each member also tells the room which add-ons they are using now (`RoomMember.using`, each a
+  `digest` and `files` digest). The host can mark offered add-ons as **needed**
+  (`Room.required`); the host's start is refused while any member is not using one of them (the
+  same build or the same files), naming who lacks what. A member already in a running game who
+  lacks one is not removed.
+- The player orders their add-ons (Settings, or ↑/↓ in the room for the current session); the
+  Cabinet lists the files two add-ons in the same slot both carry, as a warning.
 
 ## 7. Capabilities and footprint
 
@@ -409,7 +416,9 @@ Not part of the manifest; every `session` and `service` program implements it. T
 
 An `addon` is `{ publisher, id, title, version, digest, slot, path }`, where `path` is the
 read-only folder holding the add-on's `files/` content; the program copies what it needs and
-removes it again when the session ends.
+removes it again when the session ends. The list is in the player's load order, first to last: a
+program applies the add-ons in that order, so where two carry the same file the later one wins
+(for a game that loads mods by name, the program names its copies so they sort in list order).
 
 Non-JSON stdout lines are logged at `info`; stderr is always logged. Member ids are the network
 provider's node ids (+ an instance suffix on a shared machine).

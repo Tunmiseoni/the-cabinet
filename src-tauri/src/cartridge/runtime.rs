@@ -5,7 +5,7 @@ use super::privileged::{Privileges, SharedHelper};
 use super::registry::{self, CartridgeRef};
 use super::room::{
     JoinRequest, Joiner, Phase, Room, RoomAddon, RoomCartridge, RoomClient, RoomHooks, RoomHost,
-    RoomMember, ServiceState, StateUpdate, Status, PROTOCOL,
+    RoomMember, ServiceState, StateUpdate, Status, UsedAddon, PROTOCOL,
 };
 use super::store::Store;
 use super::trust::Grant;
@@ -42,6 +42,7 @@ pub struct Prepared {
     pub ca: CaState,
     pub addons: Vec<ActiveAddon>,
     pub offers: Vec<RoomAddon>,
+    pub using: Vec<UsedAddon>,
 }
 
 impl Prepared {
@@ -75,6 +76,15 @@ impl Prepared {
                 crate::time::now_ms(),
             ),
             cartridge: cartridge.clone(),
+            using: store
+                .session_addons(cartridge, &manifest)
+                .into_iter()
+                .filter_map(|active| store.addon_by_digest(&active.digest))
+                .map(|entry| UsedAddon {
+                    digest: entry.digest.clone(),
+                    files: store.files_of(entry),
+                })
+                .collect(),
             addons: store.session_addons(cartridge, &manifest),
             offers: store
                 .session_addons(cartridge, &manifest)
@@ -306,8 +316,10 @@ enum Event {
     ServiceExpired,
     Start(oneshot::Sender<Result<(), String>>),
     Action(String),
-    UseAddon(ActiveAddon),
+    UseAddon(ActiveAddon, Option<String>),
     DropAddon(String),
+    MoveAddon(String, bool),
+    RequireAddon(RoomAddon, bool),
     Stop(oneshot::Sender<()>),
 }
 
@@ -492,14 +504,27 @@ impl Actor {
         }
     }
 
-    fn use_addon(&mut self, addon: ActiveAddon) {
+    fn publish_using(&mut self, added: Option<UsedAddon>) {
+        let mut using = self.own.using.take().unwrap_or_default();
+        using.extend(added);
+        using.retain(|used| self.addons.iter().any(|held| held.digest == used.digest));
+        self.own.using = Some(using);
+        self.publish_own();
+    }
+
+    fn use_addon(&mut self, addon: ActiveAddon, files: Option<String>) {
         if self.prepared.manifest.addon_slot(&addon.slot).is_none() {
             return;
         }
         self.addons
             .retain(|held| !(held.publisher == addon.publisher && held.id == addon.id));
+        let used = UsedAddon {
+            digest: addon.digest.clone(),
+            files,
+        };
         self.addons.push(addon);
         self.send_addons();
+        self.publish_using(Some(used));
     }
 
     fn drop_addon(&mut self, digest: &str) {
@@ -507,7 +532,39 @@ impl Actor {
         self.addons.retain(|held| held.digest != digest);
         if self.addons.len() != before {
             self.send_addons();
+            self.publish_using(None);
         }
+    }
+
+    fn move_addon(&mut self, digest: &str, up: bool) {
+        let Some(index) = self.addons.iter().position(|held| held.digest == digest) else {
+            return;
+        };
+        let other = if up {
+            index.checked_sub(1)
+        } else {
+            Some(index + 1).filter(|next| *next < self.addons.len())
+        };
+        if let Some(other) = other {
+            self.addons.swap(index, other);
+            self.send_addons();
+        }
+    }
+
+    fn require_addon(&mut self, offer: RoomAddon, needed: bool) {
+        let Link::Host { room, .. } = &self.link else {
+            return;
+        };
+        room.update(|room| {
+            room.required.retain(|held| {
+                !(held.digest == offer.digest
+                    || (held.files.is_some() && held.files == offer.files))
+            });
+            if needed {
+                room.required.push(RoomAddon { port: 0, ..offer });
+            }
+        });
+        self.room = room.snapshot();
     }
 
     fn relay(&mut self) {
@@ -627,6 +684,17 @@ impl Actor {
         };
         if self.room.phase != Phase::Gathering {
             return Err("the session has already started".to_string());
+        }
+        let missing = room.snapshot().missing();
+        if !missing.is_empty() {
+            let who: Vec<String> = missing
+                .iter()
+                .map(|(name, titles)| format!("{name} needs {}", titles.join(", ")))
+                .collect();
+            return Err(format!(
+                "not everyone has the room's add-ons yet: {}",
+                who.join("; ")
+            ));
         }
         self.prepared.preflight().map_err(|err| err.to_string())?;
         self.privileges.apply(&self.service_address)?;
@@ -835,8 +903,10 @@ impl Actor {
                     let _ = reply.send(result);
                 }
                 Event::Action(id) => self.send(&ToProgram::Action { id }),
-                Event::UseAddon(addon) => self.use_addon(addon),
+                Event::UseAddon(addon, files) => self.use_addon(addon, files),
                 Event::DropAddon(digest) => self.drop_addon(&digest),
+                Event::MoveAddon(digest, up) => self.move_addon(&digest, up),
+                Event::RequireAddon(offer, needed) => self.require_addon(offer, needed),
                 Event::Stop(done) => {
                     self.ended = true;
                     stopped = Some(done);
@@ -936,9 +1006,11 @@ impl Session {
                 message: None,
                 public: Value::Null,
                 addons: Vec::new(),
+                using: Vec::new(),
             }],
             message: None,
             revision: 0,
+            required: Vec::new(),
         };
         let parts = parts(Role::Host, &me, &room);
         let hooks = Arc::new(HostHooks {
@@ -977,6 +1049,7 @@ impl Session {
                 message: None,
                 public: None,
                 addons: Some(offers),
+                using: Some(prepared.using.clone()),
             },
             addons: prepared.addons.clone(),
             me,
@@ -1102,6 +1175,7 @@ impl Session {
                 message: None,
                 public: None,
                 addons: Some(offers),
+                using: Some(prepared.using.clone()),
             },
             addons: prepared.addons.clone(),
             me,
@@ -1163,8 +1237,17 @@ impl Session {
         let _ = self.events.send(Event::Action(id.to_string()));
     }
 
-    pub fn use_addon(&self, addon: ActiveAddon) {
-        let _ = self.events.send(Event::UseAddon(addon));
+    pub fn use_addon(&self, addon: ActiveAddon, files: Option<String>) {
+        let _ = self.events.send(Event::UseAddon(addon, files));
+    }
+
+    pub fn move_addon(&self, digest: &str, up: bool) {
+        let _ = self.events.send(Event::MoveAddon(digest.to_string(), up));
+    }
+
+    /// Marks an offered add-on as needed by the room, or not; only the host's session does this.
+    pub fn require_addon(&self, offer: RoomAddon, needed: bool) {
+        let _ = self.events.send(Event::RequireAddon(offer, needed));
     }
 
     pub fn drop_addon(&self, digest: &str) {
