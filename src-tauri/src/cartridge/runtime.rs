@@ -1007,6 +1007,7 @@ impl Session {
                 public: Value::Null,
                 addons: Vec::new(),
                 using: Vec::new(),
+                app: Some(options.app_version.clone()),
             }],
             message: None,
             revision: 0,
@@ -1097,6 +1098,7 @@ impl Session {
             member: Joiner {
                 id: me.id.clone(),
                 name: me.name.clone(),
+                app: Some(env!("CARGO_PKG_VERSION").to_string()),
             },
             digest: prepared.digest.clone(),
         })?;

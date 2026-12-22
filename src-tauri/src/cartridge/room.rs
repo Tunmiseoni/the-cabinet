@@ -90,6 +90,9 @@ pub struct RoomMember {
     pub addons: Vec<RoomAddon>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub using: Vec<UsedAddon>,
+    /// The member's Cabinet version; absent from Cabinets before 2.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +158,8 @@ pub struct Hello {
 pub struct Joiner {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,6 +298,7 @@ impl RoomHost {
             public: Value::Null,
             addons: Vec::new(),
             using: Vec::new(),
+            app: request.member.app.clone(),
         };
         if !address.is_loopback() && !self.hooks.verify(&member.id, address) {
             return Err(JoinError::Unverified);
@@ -329,6 +335,7 @@ impl RoomHost {
                 Some(existing) => {
                     existing.address = member.address.clone();
                     existing.name = member.name.clone();
+                    existing.app = member.app.clone();
                 }
                 None => {
                     if room.members.len() as u32 >= room.max_members {

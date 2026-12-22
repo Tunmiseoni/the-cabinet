@@ -53,6 +53,7 @@ fn room(late_join: LateJoin, max_members: u32) -> Room {
             public: Value::Null,
             addons: Vec::new(),
             using: Vec::new(),
+            app: None,
         }],
         message: None,
         revision: 0,
@@ -65,6 +66,7 @@ fn joiner(id: &str, digest: &str) -> JoinRequest {
         member: Joiner {
             id: id.to_string(),
             name: format!("{id}-name"),
+            app: Some("2.3.0".to_string()),
         },
         digest: digest.to_string(),
     }
@@ -325,4 +327,11 @@ fn a_member_using_the_same_files_has_the_needed_addon() {
         room.missing(),
         vec![("player-one".to_string(), vec!["Ky".to_string()])]
     );
+}
+
+#[test]
+fn a_joiner_brings_its_cabinet_version() {
+    let (host, _) = host(room(LateJoin::Always, 8), Hooks::default());
+    let room = host.join(&joiner("nJOIN", "d1"), loopback()).unwrap();
+    assert_eq!(room.member("nJOIN").unwrap().app.as_deref(), Some("2.3.0"));
 }

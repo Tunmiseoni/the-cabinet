@@ -270,6 +270,7 @@ export interface RoomMember {
   message: string | null;
   addons?: RoomAddon[];
   using?: UsedAddon[];
+  app?: string;
 }
 
 export interface Room {

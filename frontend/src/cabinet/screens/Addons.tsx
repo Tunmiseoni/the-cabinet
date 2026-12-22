@@ -387,6 +387,36 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
   );
 }
 
+/** Names the members on another Cabinet version than this one; Cabinets before 2.3 send none. */
+export function VersionNotice({ session }: { session: SessionView }) {
+  const { room, me } = session;
+  const mine = room.members.find((member) => member.id === me.id)?.app;
+  if (!mine) return null;
+  const others = room.members.filter(
+    (member) => member.id !== me.id && member.app !== mine,
+  );
+  if (others.length === 0) return null;
+  const older = others.some(
+    (member) => !member.app || newer(member.app, mine) < 0,
+  );
+  return (
+    <div className="line" role="note">
+      <span className="quiet">
+        {others
+          .map(
+            (member) =>
+              `${member.name} is on ${member.app ? `The Cabinet ${member.app}` : "an older Cabinet"}`,
+          )
+          .join("; ")}{" "}
+        (you're on {mine}).{" "}
+        {older
+          ? "Older versions don't merge mods with the same files and can't count as having the room's needed add-ons, so ask them to update."
+          : "Update to get their newest features."}
+      </span>
+    </div>
+  );
+}
+
 function sameAddon(a: { digest: string; files?: string }, b: RoomOffer) {
   return a.digest === b.digest || (a.files !== undefined && a.files === b.files);
 }

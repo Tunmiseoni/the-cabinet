@@ -259,6 +259,8 @@ target  = { publisher = "<fingerprint>", id = "ggst" }   # or publisher = "unsig
   every request, and resumes with byte ranges after any drop. While nobody answers it waits; the
   part is kept (also across restarts) until it completes, is cancelled and resumed, or fails its
   digest check.
+- Each member's Cabinet version travels with them (`Joiner.app`, `RoomMember.app`; absent before
+  2.3), so the room can say who is on another version.
 - Each member also tells the room which add-ons they are using now (`RoomMember.using`, each a
   `digest` and `files` digest). The host can mark offered add-ons as **needed**
   (`Room.required`); the host's start is refused while any member is not using one of them (the
