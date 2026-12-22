@@ -87,7 +87,11 @@ impl Prepared {
                     title: entry.title.clone(),
                     version: entry.version.to_string(),
                     digest: entry.digest.clone(),
+                    files: store.files_of(entry),
                     size: entry.size,
+                    package: std::fs::metadata(store.addon_archive(&entry.digest))
+                        .ok()
+                        .map(|meta| meta.len()),
                     port: 0,
                 })
                 .collect(),

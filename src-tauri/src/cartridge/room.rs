@@ -50,7 +50,11 @@ pub struct RoomAddon {
     pub title: String,
     pub version: String,
     pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<String>,
     pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<u64>,
     pub port: u16,
 }
 

@@ -73,6 +73,7 @@ export interface FoundAddon {
   files: string[];
   size: number;
   added: boolean;
+  changed: boolean;
 }
 
 export interface FoundFolder {
@@ -101,10 +102,24 @@ export interface AddonEntry {
   slot: string;
   version: string;
   digest: string;
+  files?: string;
   size: number;
   enabled: boolean;
   private: boolean;
   addedAt: number;
+  origin: AddonOrigin;
+  earlier?: { version: string; digest: string; addedAt: number }[];
+  lastUsed?: number;
+}
+
+export type AddonOrigin =
+  | { kind: "file" }
+  | { kind: "folder"; name: string }
+  | { kind: "room"; from: string };
+
+export interface Cleaned {
+  addons: string[];
+  bytes: number;
 }
 
 export interface AddonListed {
@@ -129,29 +144,28 @@ export interface AddonInspection {
   installed: boolean;
 }
 
-export interface AddonOffer {
-  publisher: string;
-  id: string;
-  title: string;
-  version: string;
-  digest: string;
-  size: number;
-  target: CartridgeRef;
-  slot: string;
-  holders: Peer[];
-  standing: Standing;
-  publisherName: string | null;
-  held: boolean;
-}
-
 export interface RoomAddon {
   publisher: string;
   id: string;
   title: string;
   version: string;
   digest: string;
+  files?: string;
   size: number;
+  package?: number;
   port: number;
+}
+
+export interface AddonPart {
+  digest: string;
+  done: number;
+  downloading: boolean;
+  of: {
+    title: string;
+    version: string;
+    size: number;
+    target: CartridgeRef | null;
+  } | null;
 }
 
 export interface ActiveAddon {
@@ -239,7 +253,6 @@ export interface Offer {
 export interface ShelfView {
   offers: Offer[];
   peers: Looked[];
-  addons: AddonOffer[];
 }
 
 export interface Staged {

@@ -1,14 +1,19 @@
-use crate::cartridge::addons::{target_of, AddonEntry};
+use crate::cartridge::addons::{target_of, AddonEntry, Cleaned, Origin};
 use crate::cartridge::import::FoundFolder;
 use crate::cartridge::registry::CartridgeRef;
-use crate::cartridge::runtime::SessionView;
-use crate::cartridge::shelf::{self, Kind, Peer};
+use crate::cartridge::room::RoomAddon;
+use crate::cartridge::runtime::{Session, SessionView};
+use crate::cartridge::shelf::{self, Holder, Kind, Peer};
 use crate::cartridge::trust::PublisherView;
 use crate::commands::cartridge::{current_session, with_store};
 use crate::error::CommandResult;
+use crate::sync::MutexExt;
 use cabinet_cartridge::{addon, Version};
-use serde::Serialize;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::AppHandle;
 
 const FETCH_DIR: &str = "fetch";
@@ -174,78 +179,273 @@ pub fn addon_remove(app: AppHandle, publisher: String, id: String) -> CommandRes
     Ok(())
 }
 
-fn fetch(
+fn downloads() -> &'static Mutex<BTreeMap<String, Arc<AtomicBool>>> {
+    static DOWNLOADS: OnceLock<Mutex<BTreeMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+    DOWNLOADS.get_or_init(Default::default)
+}
+
+fn fetch_dir(app: &AppHandle) -> crate::error::Result<PathBuf> {
+    with_store(app, |store| Ok(store.shelf_dir().join(FETCH_DIR)))
+}
+
+/// The room members offering the add-on, or the same files under another digest.
+fn holders(view: &SessionView, digest: &str, files: Option<&str>) -> Vec<Holder> {
+    view.room
+        .members
+        .iter()
+        .filter(|member| member.id != view.me.id)
+        .flat_map(|member| {
+            member
+                .addons
+                .iter()
+                .filter(|offer| {
+                    offer.digest == digest || (files.is_some() && offer.files.as_deref() == files)
+                })
+                .map(|offer| Holder {
+                    peer: Peer {
+                        name: member.name.clone(),
+                        host: member.address.clone(),
+                        port: offer.port,
+                    },
+                    digest: offer.digest.clone(),
+                })
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartOf {
+    pub title: String,
+    pub version: String,
+    pub size: u64,
+    pub target: Option<CartridgeRef>,
+}
+
+fn part_note(dir: &Path, digest: &str) -> PathBuf {
+    dir.join(format!("{digest}.json"))
+}
+
+fn fetch_from_room(
     app: &AppHandle,
-    holders: &[Peer],
-    digest: &str,
-    enable: bool,
+    session: &Session,
+    offer: &RoomAddon,
+    files: Option<&str>,
 ) -> crate::error::Result<AddonEntry> {
-    let path = with_store(app, |store| {
-        Ok(store
-            .shelf_dir()
-            .join(FETCH_DIR)
-            .join(format!("{digest}.{}", addon::EXTENSION)))
-    })?;
-    shelf::download_kind(Kind::Addon, holders, digest, &path)?;
+    let digest = offer.digest.as_str();
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut running = downloads().lock_or_recover();
+        if running.contains_key(digest) {
+            return Err("that add-on is already downloading".into());
+        }
+        running.insert(digest.to_string(), Arc::clone(&cancel));
+    }
+    let dir = fetch_dir(app)?;
+    let note = PartOf {
+        title: offer.title.clone(),
+        version: offer.version.clone(),
+        size: offer.package.unwrap_or(offer.size),
+        target: Some(session.cartridge().clone()),
+    };
+    let _ = std::fs::create_dir_all(&dir).and_then(|()| {
+        std::fs::write(
+            part_note(&dir, digest),
+            serde_json::to_vec(&note).unwrap_or_default(),
+        )
+    });
+    let got = {
+        shelf::Ranked {
+            kind: Kind::Addon,
+            dir: &dir,
+            cancel: &cancel,
+            wait: crate::constants::ADDON_WAIT,
+        }
+        .download(
+            &mut || {
+                let view = session.view();
+                (!view.ended).then(|| holders(&view, digest, files))
+            },
+            &shelf::connect_time,
+        )
+    };
+    downloads().lock_or_recover().remove(digest);
+    let (holder, path) = got?;
+    let _ = std::fs::remove_file(part_note(&dir, digest));
+    let _ = std::fs::remove_file(part_note(&dir, &holder.digest));
+    let origin = Origin::Room {
+        from: holder.peer.name,
+    };
     let installed = with_store(app, |store| {
-        store.install_addon(&path, crate::time::now_ms(), enable)
+        store.install_addon_from(&path, crate::time::now_ms(), false, origin)
     });
     let _ = std::fs::remove_file(&path);
     installed
 }
 
-#[tauri::command(async)]
-pub fn shelf_fetch_addon(
-    app: AppHandle,
-    digest: String,
-    hosts: Option<Vec<String>>,
-) -> CommandResult<AddonEntry> {
-    let (_, offers, _) = shelf::browse_all(&super::shelf::peers(&app, hosts)?);
-    let offer = offers
-        .iter()
-        .find(|offer| offer.advert.digest == digest)
-        .ok_or("nobody online shares that add-on")?;
-    Ok(fetch(&app, &offer.holders, &digest, true)?)
-}
-
-/// Uses a room member's offered add-on for this session, fetching it from that member first when
-/// it is not held. A fetched add-on stays installed but switched off for later sessions.
+/// Uses a room member's offered add-on for this session, fetching it from the room first when
+/// neither it nor the same files are held. A fetched add-on stays installed but switched off for
+/// later sessions.
 #[tauri::command(async)]
 pub fn room_use_addon(app: AppHandle, digest: String) -> CommandResult<SessionView> {
     let session = current_session(&app).ok_or("no session is running")?;
     let view = session.view();
+    let offer = view
+        .room
+        .members
+        .iter()
+        .filter(|member| member.id != view.me.id)
+        .flat_map(|member| &member.addons)
+        .find(|offer| offer.digest == digest)
+        .cloned()
+        .ok_or("nobody in the room offers that add-on")?;
+    let files = offer.files.clone();
     let held = with_store(&app, |store| {
         Ok(store
-            .addon_by_digest(&digest)
+            .addon_matching(&digest, files.as_deref())
             .map(|entry| store.active_addon(entry)))
     })?;
     let active = match held {
         Some(active) => active,
         None => {
-            let (member, offer) = view
-                .room
-                .members
-                .iter()
-                .filter(|member| member.id != view.me.id)
-                .find_map(|member| {
-                    member
-                        .addons
-                        .iter()
-                        .find(|offer| offer.digest == digest)
-                        .map(|offer| (member, offer))
-                })
-                .ok_or("nobody in the room offers that add-on")?;
-            let holder = Peer {
-                name: member.name.clone(),
-                host: member.address.clone(),
-                port: offer.port,
-            };
-            let entry = fetch(&app, &[holder], &digest, false)?;
+            let entry = fetch_from_room(&app, &session, &offer, files.as_deref())?;
             with_store(&app, |store| Ok(store.active_addon(&entry)))?
         }
     };
+    with_store(&app, |store| {
+        store.mark_addons_used(std::slice::from_ref(&active), crate::time::now_ms())
+    })?;
     session.use_addon(active);
     Ok(session.view())
+}
+
+#[tauri::command]
+pub fn room_cancel_addon(digest: String) {
+    if let Some(cancel) = downloads().lock_or_recover().get(&digest) {
+        cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddonPart {
+    pub digest: String,
+    pub done: u64,
+    pub downloading: bool,
+    pub of: Option<PartOf>,
+}
+
+/// Add-on downloads left part-way, and the ones running now.
+#[tauri::command(async)]
+pub fn addon_parts(app: AppHandle) -> CommandResult<Vec<AddonPart>> {
+    let running = downloads().lock_or_recover().clone();
+    let mut parts: BTreeMap<String, AddonPart> = running
+        .keys()
+        .map(|digest| {
+            (
+                digest.clone(),
+                AddonPart {
+                    digest: digest.clone(),
+                    done: 0,
+                    downloading: true,
+                    of: None,
+                },
+            )
+        })
+        .collect();
+    let dir = fetch_dir(&app)?;
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("part") {
+                continue;
+            }
+            let Some(digest) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            if !shelf::valid_digest(digest) {
+                continue;
+            }
+            let done = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+            parts
+                .entry(digest.to_string())
+                .or_insert_with(|| AddonPart {
+                    digest: digest.to_string(),
+                    done: 0,
+                    downloading: false,
+                    of: None,
+                })
+                .done = done;
+        }
+    }
+    for part in parts.values_mut() {
+        part.of = std::fs::read(part_note(&dir, &part.digest))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    }
+    Ok(parts.into_values().collect())
+}
+
+fn drop_part(dir: &Path, digest: &str) -> u64 {
+    let part = dir.join(format!("{digest}.part"));
+    let size = std::fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    let _ = std::fs::remove_file(part);
+    let _ = std::fs::remove_file(part_note(dir, digest));
+    size
+}
+
+#[tauri::command(async)]
+pub fn addon_drop_part(app: AppHandle, digest: String) -> CommandResult<()> {
+    if !shelf::valid_digest(&digest) {
+        return Err("not an add-on digest".into());
+    }
+    if downloads().lock_or_recover().contains_key(&digest) {
+        return Err("that add-on is downloading; cancel it first".into());
+    }
+    drop_part(&fetch_dir(&app)?, &digest);
+    Ok(())
+}
+
+/// Removes add-ons fetched from rooms that are switched off and unused for `days`, and parts of
+/// downloads untouched for as long.
+#[tauri::command(async)]
+pub fn addon_clean(app: AppHandle, days: u64) -> CommandResult<Cleaned> {
+    let idle = days.saturating_mul(24 * 60 * 60 * 1000);
+    let now = crate::time::now_ms();
+    let keep: Vec<String> = current_session(&app)
+        .map(|session| {
+            session
+                .view()
+                .addons
+                .iter()
+                .map(|addon| addon.digest.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut cleaned = with_store(&app, |store| store.clean_addons(now, idle, &keep))?;
+    let dir = fetch_dir(&app)?;
+    let running = downloads().lock_or_recover().clone();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("part") {
+                continue;
+            }
+            let Some(digest) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let old = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.elapsed().ok())
+                .is_some_and(|age| age.as_millis() as u64 >= idle);
+            if old && !running.contains_key(digest) {
+                cleaned.bytes += drop_part(&dir, digest);
+            }
+        }
+    }
+    Ok(cleaned)
 }
 
 #[tauri::command(async)]

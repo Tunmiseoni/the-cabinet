@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AddonEntry,
+  AddonPart,
+  Cleaned,
   AddonInspection,
   AddonListed,
   Approval,
@@ -137,8 +139,15 @@ export const addonSetPrivate = (
 export const addonRemove = (publisher: string, id: string) =>
   invoke<void>("addon_remove", { publisher, id });
 
-export const shelfFetchAddon = (digest: string) =>
-  invoke<AddonEntry>("shelf_fetch_addon", { digest });
+export const roomCancelAddon = (digest: string) =>
+  invoke<void>("room_cancel_addon", { digest });
+
+export const addonParts = () => invoke<AddonPart[]>("addon_parts");
+
+export const addonDropPart = (digest: string) =>
+  invoke<void>("addon_drop_part", { digest });
+
+export const addonClean = (days: number) => invoke<Cleaned>("addon_clean", { days });
 
 export const roomUseAddon = (digest: string) =>
   invoke<SessionView>("room_use_addon", { digest });

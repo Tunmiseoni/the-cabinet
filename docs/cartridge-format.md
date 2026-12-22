@@ -220,7 +220,14 @@ are taken, and folders whose name starts with `~` or `.` are skipped (a cartridg
 folder belongs there). **Add** packs the mod as an unsigned add-on for this cartridge, titled with
 the folder's name, version `1.0.0`, with an id made of the name and a short hash of the files (so
 the same mod imported on two machines is the same add-on), and switches it on. The game folder is
-not changed.
+not changed. The add-on remembers the folder it came from: when that folder's files change, the
+list shows **Update**, which packs them as the next patch version under the same id (keeping its
+on/off and sharing choices); unchanged files add nothing.
+
+Each held add-on records where it came from (a file, the game's mods folder, or a room member),
+the versions it replaced (the record only; their files are removed), and when a session last used
+it. Add-ons fetched from a room that are switched off and unused for 30 days can be cleaned up in
+one step; add-ons the player added themselves are never cleaned up.
 
 An add-on is one file, `<id>-<version>.addon`: the same zip envelope as a cartridge (content
 digest, `cartridge.sig` + `publisher.pub`), with `addon.toml` in place of `cartridge.toml` and its
@@ -245,6 +252,13 @@ target  = { publisher = "<fingerprint>", id = "ggst" }   # or publisher = "unsig
   publisher badge shown: they are data, and they are in the game only during sessions.
 - **Switched on** add-ons go into the player's own sessions and are offered to the room; any
   member's offer can be used for that session by the others (§9). Nobody is made to use one.
+  Offers with the same `files` digest are the same mod packed twice (say, imported from
+  differently named folders): the room lists them once, a player holding one uses it, and a
+  download takes either from whichever member holds one.
+- A download from the room goes to the member whose Cabinet answers fastest, measured again before
+  every request, and resumes with byte ranges after any drop. While nobody answers it waits; the
+  part is kept (also across restarts) until it completes, is cancelled and resumed, or fails its
+  digest check.
 
 ## 7. Capabilities and footprint
 
@@ -360,9 +374,11 @@ Rules:
 5. **Old builds are allowed** when a room needs them.
 6. **The shelf** advertises every held, non-private `{id, version, digest, publisher}` at
    `GET /v2/shelf` and serves the file at `GET /v2/cart/<digest>` with byte ranges. A private
-   cartridge is still served to members of a room that uses it. Non-private add-ons are listed
-   under `addons` in the same reply (with their target and slot) and served at
-   `GET /v2/addon/<digest>`.
+   cartridge is still served to members of a room that uses it. Add-ons are not on the shelf: a
+   member's switched-on, non-private add-ons are offered in the room (`RoomMember.addons`, each
+   with its `digest`, the `files` digest of its `files/` entries alone, the `package` size of
+   the `.addon` file, and the member's shelf `port`) and served at `GET /v2/addon/<digest>` only while that room runs and only to its
+   members' addresses.
 
 ## 9. Runtime protocol (stdin/stdout, JSON lines)
 

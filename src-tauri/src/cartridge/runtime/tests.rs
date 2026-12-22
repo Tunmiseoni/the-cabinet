@@ -1366,6 +1366,13 @@ fn offered_addons_reach_the_room_and_the_games() {
             .is_some_and(|member| member.addons.len() == 1)
     });
     assert_eq!(offered.room.members[0].addons[0].digest, entry.digest);
+    let offer = &offered.room.members[0].addons[0];
+    let archive = bench.store.lock_or_recover().addon_archive(&entry.digest);
+    assert_eq!(
+        offer.package,
+        Some(std::fs::metadata(archive).unwrap().len())
+    );
+    assert_eq!(offer.files, entry.files);
     assert_eq!(offered.addons.len(), 1);
 
     bench

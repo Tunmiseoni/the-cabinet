@@ -98,6 +98,15 @@ impl InspectedAddon {
     pub fn size(&self) -> u64 {
         self.files().map(|entry| entry.size).sum()
     }
+
+    /// A digest of the files alone, without the manifest: the same files packed under another name
+    /// or id share it.
+    pub fn files_digest(&self) -> String {
+        crate::digest::content_digest(
+            self.files()
+                .map(|entry| (entry.path.as_str(), entry.sha256.as_str())),
+        )
+    }
 }
 
 fn extension(path: &str) -> Option<String> {

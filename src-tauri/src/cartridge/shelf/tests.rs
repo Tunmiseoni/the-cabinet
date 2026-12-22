@@ -1,5 +1,6 @@
 use super::*;
 use crate::beacon::Beacon;
+use crate::cartridge::addons::AddonEntry;
 use crate::cartridge::assets::tests::FakeFetch;
 use crate::cartridge::install::Installer;
 use crate::cartridge::room::RoomCartridge;
@@ -14,6 +15,7 @@ use std::sync::Mutex;
 struct StoreSource {
     store: Arc<Mutex<Store>>,
     rooms: BTreeSet<String>,
+    members: Vec<IpAddr>,
 }
 
 impl Source for StoreSource {
@@ -24,7 +26,6 @@ impl Source for StoreSource {
             app: "2.0.0".to_string(),
             items: adverts(&store),
             room: None,
-            addons: addon_adverts(&store),
         }
     }
 
@@ -32,8 +33,15 @@ impl Source for StoreSource {
         servable(&self.store.lock_or_recover(), digest, &self.rooms)
     }
 
-    fn addon_archive(&self, digest: &str) -> Option<PathBuf> {
-        self.store.lock_or_recover().shareable_addon(digest)
+    fn addon_archive(&self, digest: &str, from: Option<IpAddr>) -> Option<PathBuf> {
+        let store = self.store.lock_or_recover();
+        let offered: Vec<String> = store
+            .registry()
+            .addons
+            .iter()
+            .map(|entry| entry.digest.clone())
+            .collect();
+        servable_addon(&store, digest, &offered, &self.members, from)
     }
 }
 
@@ -63,6 +71,7 @@ fn machine(scratch: &Scratch, name: &str, rooms: BTreeSet<String>, wrap: Option<
     let source: Arc<dyn Source> = Arc::new(StoreSource {
         store: Arc::clone(&store),
         rooms,
+        members: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
     });
     let inner = handler(source);
     let served = match wrap {
@@ -241,6 +250,27 @@ fn a_download_cut_short_resumes_from_another_holder() {
     let half = std::fs::metadata(&cart).unwrap().len() / 2;
     assert_eq!(*ranges.lock_or_recover(), vec![format!("bytes={half}-")]);
     assert!(!dest.with_extension("part").exists());
+    steady.beacon.stop();
+}
+
+#[test]
+fn a_failed_download_keeps_its_part_for_the_next_try() {
+    let scratch = Scratch::new("shelf-keep-part");
+    let steady = machine(&scratch, "steady", BTreeSet::new(), None);
+    let cart = big_cart(&scratch, "1.0.0");
+    let installed = install(
+        &mut steady.store.lock_or_recover(),
+        &cart,
+        scratch.path("logs"),
+    );
+    let (flaky, thread) = half_sender(cart.clone());
+    let dest = scratch.path("downloads/shelf.cart");
+    assert!(download(&[flaky], &installed.digest, &dest).is_err());
+    thread.join().unwrap();
+    let half = std::fs::metadata(&cart).unwrap().len() / 2;
+    assert_eq!(std::fs::metadata(partial_of(&dest)).unwrap().len(), half);
+    download(std::slice::from_ref(&steady.peer), &installed.digest, &dest).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), std::fs::read(&cart).unwrap());
     steady.beacon.stop();
 }
 
@@ -441,7 +471,6 @@ impl Source for RoomSource {
             app: "2.0.0".to_string(),
             items: Vec::new(),
             room: self.0.clone(),
-            addons: Vec::new(),
         }
     }
 
@@ -449,7 +478,7 @@ impl Source for RoomSource {
         None
     }
 
-    fn addon_archive(&self, _digest: &str) -> Option<PathBuf> {
+    fn addon_archive(&self, _digest: &str, _from: Option<IpAddr>) -> Option<PathBuf> {
         None
     }
 }
@@ -504,58 +533,63 @@ fn a_peer_advertises_its_open_room() {
     idle.stop();
 }
 
-#[test]
-fn a_peer_fetches_an_addon_and_private_ones_stay_home() {
+fn game_with_addon(scratch: &Scratch, one: &Machine, two: &Machine) -> (AddonEntry, PathBuf) {
     use crate::cartridge::addons::tests::{build_addon, SLOT};
-    let scratch = Scratch::new("shelf-addon");
-    let one = machine(&scratch, "one", BTreeSet::new(), None);
-    let two = machine(&scratch, "two", BTreeSet::new(), None);
     let cart = build_cart(
-        &scratch,
+        scratch,
         &CartSpec {
             id: "game",
             extra: SLOT,
             ..CartSpec::default()
         },
     );
-    install(
-        &mut one.store.lock_or_recover(),
-        &cart,
-        scratch.path("logs"),
-    );
-    install(
-        &mut two.store.lock_or_recover(),
-        &cart,
-        scratch.path("logs"),
-    );
-    let file = build_addon(&scratch, "ky", "1.0.0", "game", &[("Ky.pak", b"pak")]);
+    for machine in [one, two] {
+        install(
+            &mut machine.store.lock_or_recover(),
+            &cart,
+            scratch.path("logs"),
+        );
+    }
+    let noise: Vec<u8> = (0..300_000u32).map(|n| (n * 7919 % 251) as u8).collect();
+    let file = build_addon(scratch, "ky", "1.0.0", "game", &[("Ky.pak", &noise)]);
     let entry = one
         .store
         .lock_or_recover()
         .install_addon(&file, 1, true)
         .unwrap();
+    (entry, file)
+}
 
-    assert_eq!(addon_adverts(&one.store.lock_or_recover()).len(), 1);
-    let (_, addons, looked) = browse_all(std::slice::from_ref(&one.peer));
-    assert_eq!(addons.len(), 1, "{looked:?}");
-    assert_eq!(addons[0].advert.digest, entry.digest);
-    assert_eq!(addons[0].advert.target.id, "game");
+#[test]
+fn a_room_member_fetches_an_addon_and_private_ones_stay_home() {
+    let scratch = Scratch::new("shelf-addon");
+    let one = machine(&scratch, "one", BTreeSet::new(), None);
+    let two = machine(&scratch, "two", BTreeSet::new(), None);
+    let (entry, _) = game_with_addon(&scratch, &one, &two);
+
+    let (_, looked) = browse(std::slice::from_ref(&one.peer));
+    assert!(looked[0].error.is_none(), "{looked:?}");
     let dest = scratch.path("fetched.addon");
-    download_kind(Kind::Addon, &addons[0].holders, &entry.digest, &dest).unwrap();
+    download_kind(
+        Kind::Addon,
+        std::slice::from_ref(&one.peer),
+        &entry.digest,
+        &dest,
+    )
+    .unwrap();
     let fetched = two
         .store
         .lock_or_recover()
         .install_addon(&dest, 2, false)
         .unwrap();
     assert_eq!(fetched.digest, entry.digest);
+    assert_eq!(fetched.files, entry.files);
     assert!(!fetched.enabled);
 
     one.store
         .lock_or_recover()
         .update_addon(&entry.addon, |entry| entry.private = true)
         .unwrap();
-    let (_, addons, _) = browse_all(std::slice::from_ref(&one.peer));
-    assert!(addons.is_empty());
     let err = download_kind(
         Kind::Addon,
         std::slice::from_ref(&one.peer),
@@ -565,6 +599,219 @@ fn a_peer_fetches_an_addon_and_private_ones_stay_home() {
     .unwrap_err()
     .to_string();
     assert!(err.contains("does not share that add-on"), "{err}");
+    one.beacon.stop();
+    two.beacon.stop();
+}
+
+#[test]
+fn addons_are_served_only_to_room_members() {
+    let scratch = Scratch::new("shelf-addon-members");
+    let one = machine(&scratch, "one", BTreeSet::new(), None);
+    let two = machine(&scratch, "two", BTreeSet::new(), None);
+    let (entry, _) = game_with_addon(&scratch, &one, &two);
+    let store = one.store.lock_or_recover();
+    let friend: IpAddr = "100.64.0.2".parse().unwrap();
+    let stranger: IpAddr = "100.64.0.3".parse().unwrap();
+    let offered = vec![entry.digest.clone()];
+    assert!(servable_addon(&store, &entry.digest, &offered, &[friend], Some(friend)).is_some());
+    assert!(servable_addon(&store, &entry.digest, &offered, &[friend], Some(stranger)).is_none());
+    assert!(servable_addon(&store, &entry.digest, &offered, &[friend], None).is_none());
+    assert!(servable_addon(&store, &entry.digest, &[], &[friend], Some(friend)).is_none());
+    drop(store);
+    one.beacon.stop();
+    two.beacon.stop();
+}
+
+#[test]
+fn holders_are_ranked_by_how_fast_they_answer() {
+    let holder = |name: &str| Holder {
+        peer: Peer {
+            name: name.to_string(),
+            host: "127.0.0.1".to_string(),
+            port: 1,
+        },
+        digest: "a".repeat(64),
+    };
+    let measure = |peer: &Peer| match peer.name.as_str() {
+        "near" => Some(Duration::from_millis(5)),
+        "far" => Some(Duration::from_millis(80)),
+        _ => None,
+    };
+    let ranked = rank(
+        vec![holder("far"), holder("down"), holder("near")],
+        &measure,
+    );
+    let names: Vec<&str> = ranked
+        .iter()
+        .map(|holder| holder.peer.name.as_str())
+        .collect();
+    assert_eq!(names, ["near", "far"]);
+}
+
+/// Serves `bytes` with ranges, cutting every connection after `chunk` bytes.
+fn cutting_sender(bytes: Vec<u8>, chunk: usize, ranges: Arc<Mutex<Vec<u64>>>) -> Peer {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                match std::io::Read::read(&mut stream, &mut byte) {
+                    Ok(1) => request.push(byte[0]),
+                    _ => break,
+                }
+            }
+            let text = String::from_utf8_lossy(&request).to_string();
+            if !text.starts_with("GET ") {
+                continue;
+            }
+            let start = text
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("range")
+                        .then(|| value.trim().strip_prefix("bytes="))
+                        .flatten()
+                })
+                .and_then(|range| range.trim().strip_suffix('-'))
+                .and_then(|start| start.parse::<usize>().ok())
+                .unwrap_or(0);
+            ranges.lock_or_recover().push(start as u64);
+            let total = bytes.len();
+            let head = if start == 0 {
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\n\r\n")
+            } else {
+                format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{}/{total}\r\nContent-Length: {}\r\n\r\n",
+                    total - 1,
+                    total - start
+                )
+            };
+            let _ = stream.write_all(head.as_bytes());
+            let end = (start + chunk).min(total);
+            let _ = stream.write_all(&bytes[start..end]);
+            let _ = stream.flush();
+            drop(stream);
+        }
+    });
+    Peer {
+        name: "cutting".to_string(),
+        host: "127.0.0.1".to_string(),
+        port,
+    }
+}
+
+fn dead_peer() -> Peer {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    Peer {
+        name: "down".to_string(),
+        host: "127.0.0.1".to_string(),
+        port,
+    }
+}
+
+#[test]
+fn a_room_download_survives_repeated_drops_and_waits_out_an_outage() {
+    let scratch = Scratch::new("shelf-addon-drops");
+    let one = machine(&scratch, "one", BTreeSet::new(), None);
+    let two = machine(&scratch, "two", BTreeSet::new(), None);
+    let (entry, file) = game_with_addon(&scratch, &one, &two);
+    let bytes = std::fs::read(&file).unwrap();
+    let chunk = bytes.len() / 5 + 1;
+    let ranges = Arc::new(Mutex::new(Vec::new()));
+    let cutting = cutting_sender(bytes.clone(), chunk, Arc::clone(&ranges));
+    let dead = dead_peer();
+    let cancel = AtomicBool::new(false);
+    let dir = scratch.path("fetch");
+    let mut calls = 0;
+    let (holder, path) = Ranked {
+        kind: Kind::Addon,
+        dir: &dir,
+        cancel: &cancel,
+        wait: Duration::from_millis(20),
+    }
+    .download(
+        &mut || {
+            calls += 1;
+            let mut holders = vec![Holder {
+                peer: dead.clone(),
+                digest: entry.digest.clone(),
+            }];
+            if calls > 3 {
+                holders.push(Holder {
+                    peer: cutting.clone(),
+                    digest: entry.digest.clone(),
+                });
+            }
+            Some(holders)
+        },
+        &connect_time,
+    )
+    .unwrap();
+    assert_eq!(holder.digest, entry.digest);
+    assert_eq!(holder.peer, cutting);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(!partial_of(&path).exists());
+    let starts: Vec<u64> = (0..5).map(|n| (n * chunk) as u64).collect();
+    assert_eq!(*ranges.lock_or_recover(), starts);
+    one.beacon.stop();
+    two.beacon.stop();
+}
+
+#[test]
+fn a_cancelled_download_keeps_its_part_and_resumes_later() {
+    let scratch = Scratch::new("shelf-addon-cancel");
+    let one = machine(&scratch, "one", BTreeSet::new(), None);
+    let two = machine(&scratch, "two", BTreeSet::new(), None);
+    let (entry, file) = game_with_addon(&scratch, &one, &two);
+    let bytes = std::fs::read(&file).unwrap();
+    let chunk = bytes.len() / 3 + 1;
+    let ranges = Arc::new(Mutex::new(Vec::new()));
+    let cancel = AtomicBool::new(false);
+    let cutting = cutting_sender(bytes.clone(), chunk, Arc::clone(&ranges));
+    let dir = scratch.path("fetch");
+    let holders = vec![Holder {
+        peer: cutting,
+        digest: entry.digest.clone(),
+    }];
+    let ranked = |cancel| Ranked {
+        kind: Kind::Addon,
+        dir: &dir,
+        cancel,
+        wait: Duration::from_millis(20),
+    };
+    let mut calls = 0;
+    let err = ranked(&cancel)
+        .download(
+            &mut || {
+                calls += 1;
+                if calls == 2 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                Some(holders.clone())
+            },
+            &connect_time,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("cancelled"), "{err}");
+    let part = dir.join(format!("{}.part", entry.digest));
+    assert_eq!(std::fs::metadata(&part).unwrap().len(), chunk as u64);
+
+    let fresh = AtomicBool::new(false);
+    let (_, path) = ranked(&fresh)
+        .download(&mut || Some(holders.clone()), &connect_time)
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(ranges.lock_or_recover()[1], chunk as u64);
+
+    let err = ranked(&fresh)
+        .download(&mut || Some(Vec::new()), &connect_time)
+        .unwrap_err();
+    assert!(err.to_string().contains("nobody in the room"), "{err}");
     one.beacon.stop();
     two.beacon.stop();
 }
