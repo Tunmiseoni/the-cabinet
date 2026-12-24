@@ -271,6 +271,7 @@ export interface RoomMember {
   addons?: RoomAddon[];
   using?: UsedAddon[];
   app?: string;
+  hostPort?: number;
 }
 
 export interface Room {
@@ -312,6 +313,7 @@ export interface SessionView {
   running: string[];
   ended: boolean;
   addons: ActiveAddon[];
+  notice: string | null;
 }
 
 export interface HelperStatus {

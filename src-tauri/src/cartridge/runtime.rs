@@ -21,10 +21,11 @@ use cabinet_cartridge::protocol::{
 use cabinet_cartridge::Platform;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub const LOG_TARGET: &str = "cartridge";
@@ -252,12 +253,28 @@ pub struct Me {
 
 pub type Verify = Arc<dyn Fn(&str, IpAddr) -> bool + Send + Sync>;
 
-pub struct HostOptions {
+/// Where this Cabinet opens a room: as its host, or when it takes one over.
+#[derive(Clone)]
+pub struct Listen {
     pub router: Arc<Router>,
     pub addresses: Vec<SocketAddr>,
     pub address: String,
     pub app_version: String,
     pub verify: Verify,
+}
+
+impl Listen {
+    fn port(&self) -> Option<u16> {
+        self.addresses
+            .iter()
+            .find(|socket| socket.ip().to_string() == self.address)
+            .or(self.addresses.first())
+            .map(SocketAddr::port)
+    }
+}
+
+pub struct HostOptions {
+    pub listen: Listen,
     pub log_dir: PathBuf,
     pub helper: Option<SharedHelper>,
     pub shelf_port: u16,
@@ -269,6 +286,8 @@ pub struct JoinOptions {
     pub log_dir: PathBuf,
     pub helper: Option<SharedHelper>,
     pub shelf_port: u16,
+    /// Present when this Cabinet can open the room itself if the host leaves.
+    pub takeover: Option<Listen>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -282,6 +301,8 @@ pub struct SessionView {
     pub running: Vec<String>,
     pub ended: bool,
     pub addons: Vec<ActiveAddon>,
+    /// Set while the room moves to a new host.
+    pub notice: Option<String>,
     #[serde(skip)]
     pub pids: Vec<u32>,
 }
@@ -307,7 +328,8 @@ enum Event {
     Program(Kind, FromProgram),
     Exited(Kind, Exit),
     Room(Room),
-    HostLost(String),
+    HostLost(String, String),
+    Moved(Result<(RoomClient, String, Room), String>),
     Ask {
         member: RoomMember,
         reply: std::sync::mpsc::Sender<Result<(), String>>,
@@ -362,6 +384,7 @@ enum Link {
         client: RoomClient,
         updates: watch::Sender<Option<StateUpdate>>,
     },
+    Moving,
 }
 
 struct Actor {
@@ -369,6 +392,12 @@ struct Actor {
     me: Me,
     prepared: Prepared,
     privileges: Privileges,
+    helper: Option<SharedHelper>,
+    takeover: Option<Listen>,
+    host_port: Option<u16>,
+    candidates: VecDeque<RoomMember>,
+    left: String,
+    notice: Option<String>,
     log_dir: PathBuf,
     service_address: String,
     link: Link,
@@ -387,6 +416,111 @@ struct Actor {
     view: Arc<Mutex<SessionView>>,
     observer: Observer,
     ended_tx: watch::Sender<bool>,
+}
+
+fn new_room(prepared: &Prepared, me: &Me, listen: &Listen) -> Room {
+    Room {
+        protocol: PROTOCOL,
+        room_id: format!("{}-{}", me.id, crate::time::now_ms()),
+        host: me.id.clone(),
+        cartridge: prepared.room_cartridge(),
+        max_members: prepared.manifest.room.max_members,
+        late_join: prepared.manifest.room.late_join,
+        phase: Phase::Gathering,
+        service: None,
+        members: vec![RoomMember {
+            id: me.id.clone(),
+            name: me.name.clone(),
+            address: listen.address.clone(),
+            status: Status::Joined,
+            message: None,
+            public: Value::Null,
+            addons: Vec::new(),
+            using: Vec::new(),
+            app: Some(listen.app_version.clone()),
+            host_port: listen.port(),
+        }],
+        message: None,
+        revision: 0,
+        required: Vec::new(),
+    }
+}
+
+fn open_room(
+    room: Room,
+    events: &Events,
+    listen: &Listen,
+) -> crate::error::Result<(Arc<RoomHost>, RoomMount)> {
+    let hooks = Arc::new(HostHooks {
+        events: events.clone(),
+        verify: Arc::clone(&listen.verify),
+    });
+    let host = Arc::new(RoomHost::new(room, hooks));
+    let handler = {
+        let host = Arc::clone(&host);
+        let version = listen.app_version.clone();
+        Arc::new(move |request| host.handle(request, &version))
+    };
+    let mount = listen.router.mount_room(handler)?;
+    Ok((host, mount))
+}
+
+fn follow(
+    client: &RoomClient,
+    events: &Events,
+    room: &Room,
+    tree: &TaskTree,
+) -> watch::Sender<Option<StateUpdate>> {
+    let (updates, mut pending) = watch::channel::<Option<StateUpdate>>(None);
+    {
+        let client = client.clone();
+        tree.spawn(async move {
+            while pending.changed().await.is_ok() {
+                let Some(update) = pending.borrow_and_update().clone() else {
+                    continue;
+                };
+                let client = client.clone();
+                let sent = tasks::blocking(move || client.update(&update)).await;
+                if let Some(Err(err)) = sent {
+                    log::warn!(target: LOG_TARGET, "cannot publish to the host: {err}");
+                }
+            }
+        });
+    }
+    {
+        let client = client.clone();
+        let events = events.clone();
+        let room_id = room.room_id.clone();
+        let mut revision = room.revision;
+        tree.spawn(async move {
+            let mut lost_since: Option<std::time::Instant> = None;
+            loop {
+                let polling = client.clone();
+                let polled = tasks::blocking(move || polling.room(Some(revision))).await;
+                match polled {
+                    Some(Ok(room)) => {
+                        lost_since = None;
+                        revision = room.revision;
+                        let closed = room.phase == Phase::Closed;
+                        let _ = events.send(Event::Room(room));
+                        if closed {
+                            break;
+                        }
+                    }
+                    Some(Err(err)) => {
+                        let since = *lost_since.get_or_insert_with(std::time::Instant::now);
+                        if since.elapsed() >= crate::constants::ROOM_HOST_LOST_AFTER {
+                            let _ = events.send(Event::HostLost(room_id, err));
+                            break;
+                        }
+                        tokio::time::sleep(crate::constants::ROOM_RETRY_INTERVAL).await;
+                    }
+                    None => break,
+                }
+            }
+        });
+    }
+    updates
 }
 
 fn members(room: &Room) -> Vec<Member> {
@@ -607,6 +741,7 @@ impl Actor {
             Link::Member { updates, .. } => {
                 updates.send_replace(Some(self.own.clone()));
             }
+            Link::Moving => {}
         }
     }
 
@@ -630,6 +765,7 @@ impl Actor {
                 .collect(),
             ended: self.ended,
             addons: self.addons.clone(),
+            notice: self.notice.clone(),
             pids: self.programs.values().map(Supervised::pid).collect(),
         };
         let changed = {
@@ -644,6 +780,9 @@ impl Actor {
     }
 
     fn on_room(&mut self, room: Room) {
+        if room.room_id != self.room.room_id {
+            return;
+        }
         if room.revision < self.room.revision && room.phase != Phase::Closed {
             return;
         }
@@ -817,7 +956,7 @@ impl Actor {
         self.asks.insert(member.id, reply);
     }
 
-    async fn shutdown(&mut self) {
+    async fn stop_programs(&mut self) {
         let farewell = protocol::encode(&ToProgram::Stop {});
         let programs = std::mem::take(&mut self.programs);
         for kind in [Kind::Session, Kind::Service] {
@@ -828,6 +967,148 @@ impl Actor {
                 log::info!(target: LOG_TARGET, "stopped {} ({exit:?})", self.label(kind));
             }
         }
+    }
+
+    fn joiner(&self) -> Joiner {
+        Joiner {
+            id: self.me.id.clone(),
+            name: self.me.name.clone(),
+            app: Some(env!("CARGO_PKG_VERSION").to_string()),
+            host_port: self.host_port,
+        }
+    }
+
+    /// The host left: the room goes on with the longest member who can host. Stops this member's
+    /// game first; false when nobody can take over.
+    async fn hand_over(&mut self, why: &str) -> bool {
+        let candidates = self.room.successors();
+        if candidates.is_empty() {
+            return false;
+        }
+        self.left = self
+            .room
+            .member(&self.room.host)
+            .map(|host| host.name.clone())
+            .unwrap_or_else(|| "the host".to_string());
+        log::info!(target: LOG_TARGET, "{} left the room ({why}); handing it over", self.left);
+        self.stop_programs().await;
+        self.privileges.release();
+        self.tree.cancel();
+        self.tree = TaskTree::default();
+        self.link = Link::Moving;
+        self.ui.clear();
+        self.own.status = Some(Status::Joined);
+        self.own.message = None;
+        self.own.public = None;
+        self.relayed_members.clear();
+        self.relayed_public.clear();
+        self.candidates = candidates.into();
+        self.next_candidate();
+        true
+    }
+
+    fn next_candidate(&mut self) {
+        let Some(next) = self.candidates.pop_front() else {
+            self.notice = None;
+            self.error = Some(format!(
+                "{} left and nobody could take over the room",
+                self.left
+            ));
+            self.ended = true;
+            return;
+        };
+        if next.id == self.me.id {
+            self.notice = None;
+            if let Err(err) = self.take_over() {
+                self.fail(format!("cannot take over the room: {err}"));
+            }
+            return;
+        }
+        let Some(port) = next.host_port else {
+            return self.next_candidate();
+        };
+        self.notice = Some(format!(
+            "{} left; {} is taking over the room",
+            self.left, next.name
+        ));
+        let client = RoomClient::new(&next.address, port);
+        let request = JoinRequest {
+            member: self.joiner(),
+            digest: self.prepared.digest.clone(),
+        };
+        let events = self.events.clone();
+        self.tree.spawn(async move {
+            let deadline = Instant::now() + crate::constants::ROOM_HANDOVER_WAIT;
+            loop {
+                let attempt = {
+                    let client = client.clone();
+                    let request = request.clone();
+                    tasks::blocking(move || {
+                        client.hello()?;
+                        client.join(&request)
+                    })
+                    .await
+                };
+                match attempt {
+                    Some(Ok(room)) => {
+                        let _ = events.send(Event::Moved(Ok((client, next.address, room))));
+                        break;
+                    }
+                    Some(Err(_)) if Instant::now() < deadline => {
+                        tokio::time::sleep(crate::constants::ROOM_RETRY_INTERVAL).await;
+                    }
+                    Some(Err(err)) => {
+                        let _ = events.send(Event::Moved(Err(format!("{}: {err}", next.name))));
+                        break;
+                    }
+                    None => break,
+                }
+            }
+        });
+    }
+
+    fn take_over(&mut self) -> crate::error::Result<()> {
+        let listen = self
+            .takeover
+            .clone()
+            .ok_or("this Cabinet cannot host the room")?;
+        let privileges = self.prepared.privileges(self.helper.clone(), true);
+        privileges.check()?;
+        let mut room = new_room(&self.prepared, &self.me, &listen);
+        room.required = self
+            .room
+            .required
+            .iter()
+            .filter(|needed| self.own.using.iter().flatten().any(|used| used.is(needed)))
+            .cloned()
+            .collect();
+        let (host, mount) = open_room(room.clone(), &self.events, &listen)?;
+        log::info!(target: LOG_TARGET, "took over the room after {} left", self.left);
+        self.role = Role::Host;
+        self.privileges = privileges;
+        self.service_address = "127.0.0.1".to_string();
+        self.link = Link::Host {
+            room: host,
+            mount: Some(mount),
+        };
+        self.room = room;
+        self.publish_own();
+        Ok(())
+    }
+
+    fn moved(&mut self, client: RoomClient, address: String, room: Room) {
+        log::info!(target: LOG_TARGET, "joined the room on {address} after {} left", self.left);
+        let updates = follow(&client, &self.events, &room, &self.tree);
+        self.service_address = address;
+        self.link = Link::Member { client, updates };
+        self.notice = None;
+        self.room = room.clone();
+        self.publish_own();
+        self.on_room(room);
+    }
+
+    async fn shutdown(&mut self) {
+        self.stop_programs().await;
         self.privileges.release();
         for (_, reply) in std::mem::take(&mut self.asks) {
             let _ = reply.send(Err("the room is closing".to_string()));
@@ -846,7 +1127,9 @@ impl Actor {
                     tasks::blocking(move || client.leave(&id)).await;
                 }
             }
+            Link::Moving => {}
         }
+        self.notice = None;
         self.tree.cancel();
     }
 
@@ -869,18 +1152,42 @@ impl Actor {
                 Event::Program(kind, message) => self.on_program(kind, message),
                 Event::Exited(kind, exit) => self.on_exit(kind, exit),
                 Event::Room(room) => {
-                    let closed = room.phase == Phase::Closed;
+                    if matches!(self.link, Link::Moving) {
+                        continue;
+                    }
+                    let closed = room.room_id == self.room.room_id && room.phase == Phase::Closed;
                     let message = room.message.clone();
                     self.on_room(room);
-                    if closed && self.role == Role::Member {
+                    if closed
+                        && self.role == Role::Member
+                        && !self
+                            .hand_over(message.as_deref().unwrap_or("closed the room"))
+                            .await
+                    {
                         self.error =
                             message.or_else(|| Some("the host closed the room".to_string()));
                         self.ended = true;
                     }
                 }
-                Event::HostLost(message) => {
-                    self.error = Some(format!("lost the host: {message}"));
-                    self.ended = true;
+                Event::HostLost(room_id, message) => {
+                    if room_id == self.room.room_id
+                        && matches!(self.link, Link::Member { .. })
+                        && !self.hand_over(&message).await
+                    {
+                        self.error = Some(format!("lost the host: {message}"));
+                        self.ended = true;
+                    }
+                }
+                Event::Moved(moved) => {
+                    if matches!(self.link, Link::Moving) {
+                        match moved {
+                            Ok((client, address, room)) => self.moved(client, address, room),
+                            Err(err) => {
+                                log::warn!(target: LOG_TARGET, "cannot reach the new host {err}");
+                                self.next_candidate();
+                            }
+                        }
+                    }
                 }
                 Event::Ask { member, reply } => self.on_ask(member, reply),
                 Event::AskExpired(id) => {
@@ -967,6 +1274,7 @@ fn parts(role: Role, me: &Me, room: &Room) -> Parts {
         running: Vec::new(),
         ended: false,
         addons: Vec::new(),
+        notice: None,
         pids: Vec::new(),
     }));
     Parts {
@@ -987,46 +1295,13 @@ impl Session {
     ) -> crate::error::Result<Session> {
         prepared.preflight()?;
         prepared.ensure_bottle_ca()?;
-        let privileges = prepared.privileges(options.helper, true);
+        let privileges = prepared.privileges(options.helper.clone(), true);
         privileges.check()?;
-        let room = Room {
-            protocol: PROTOCOL,
-            room_id: format!("{}-{}", me.id, crate::time::now_ms()),
-            host: me.id.clone(),
-            cartridge: prepared.room_cartridge(),
-            max_members: prepared.manifest.room.max_members,
-            late_join: prepared.manifest.room.late_join,
-            phase: Phase::Gathering,
-            service: None,
-            members: vec![RoomMember {
-                id: me.id.clone(),
-                name: me.name.clone(),
-                address: options.address.clone(),
-                status: Status::Joined,
-                message: None,
-                public: Value::Null,
-                addons: Vec::new(),
-                using: Vec::new(),
-                app: Some(options.app_version.clone()),
-            }],
-            message: None,
-            revision: 0,
-            required: Vec::new(),
-        };
+        let room = new_room(&prepared, &me, &options.listen);
         let parts = parts(Role::Host, &me, &room);
-        let hooks = Arc::new(HostHooks {
-            events: parts.events.clone(),
-            verify: options.verify,
-        });
-        let host = Arc::new(RoomHost::new(room.clone(), hooks));
-        let handler = {
-            let host = Arc::clone(&host);
-            let version = options.app_version.clone();
-            Arc::new(move |request| host.handle(request, &version))
-        };
-        let mount = options.router.mount_room(handler)?;
+        let (host, mount) = open_room(room.clone(), &parts.events, &options.listen)?;
         let session = Session {
-            addresses: options.addresses,
+            addresses: options.listen.addresses.clone(),
             events: parts.events.clone(),
             view: Arc::clone(&parts.view),
             ended: parts.ended,
@@ -1056,6 +1331,12 @@ impl Session {
             me,
             prepared,
             privileges,
+            helper: options.helper,
+            host_port: options.listen.port(),
+            takeover: Some(options.listen),
+            candidates: VecDeque::new(),
+            left: String::new(),
+            notice: None,
             log_dir: options.log_dir,
             service_address: "127.0.0.1".to_string(),
             link: Link::Host {
@@ -1092,66 +1373,30 @@ impl Session {
         let prepared = prepare(&preview.cartridge)?;
         prepared.preflight()?;
         prepared.ensure_bottle_ca()?;
-        let privileges = prepared.privileges(options.helper, false);
+        let privileges = prepared.privileges(options.helper.clone(), false);
         privileges.check()?;
+        let host_port = options
+            .takeover
+            .as_ref()
+            .filter(|_| {
+                prepared
+                    .privileges(options.helper.clone(), true)
+                    .check()
+                    .is_ok()
+            })
+            .and_then(Listen::port);
         let room = client.join(&JoinRequest {
             member: Joiner {
                 id: me.id.clone(),
                 name: me.name.clone(),
                 app: Some(env!("CARGO_PKG_VERSION").to_string()),
+                host_port,
             },
             digest: prepared.digest.clone(),
         })?;
         let parts = parts(Role::Member, &me, &room);
-        let (updates, mut pending) = watch::channel::<Option<StateUpdate>>(None);
         let tree = TaskTree::default();
-        {
-            let client = client.clone();
-            tree.spawn(async move {
-                while pending.changed().await.is_ok() {
-                    let Some(update) = pending.borrow_and_update().clone() else {
-                        continue;
-                    };
-                    let client = client.clone();
-                    let sent = tasks::blocking(move || client.update(&update)).await;
-                    if let Some(Err(err)) = sent {
-                        log::warn!(target: LOG_TARGET, "cannot publish to the host: {err}");
-                    }
-                }
-            });
-        }
-        {
-            let client = client.clone();
-            let events = parts.events.clone();
-            let mut revision = room.revision;
-            tree.spawn(async move {
-                let mut lost_since: Option<std::time::Instant> = None;
-                loop {
-                    let polling = client.clone();
-                    let polled = tasks::blocking(move || polling.room(Some(revision))).await;
-                    match polled {
-                        Some(Ok(room)) => {
-                            lost_since = None;
-                            revision = room.revision;
-                            let closed = room.phase == Phase::Closed;
-                            let _ = events.send(Event::Room(room));
-                            if closed {
-                                break;
-                            }
-                        }
-                        Some(Err(err)) => {
-                            let since = *lost_since.get_or_insert_with(std::time::Instant::now);
-                            if since.elapsed() >= crate::constants::ROOM_HOST_LOST_AFTER {
-                                let _ = events.send(Event::HostLost(err));
-                                break;
-                            }
-                            tokio::time::sleep(crate::constants::ROOM_RETRY_INTERVAL).await;
-                        }
-                        None => break,
-                    }
-                }
-            });
-        }
+        let updates = follow(&client, &parts.events, &room, &tree);
         let session = Session {
             addresses: Vec::new(),
             events: parts.events.clone(),
@@ -1183,6 +1428,12 @@ impl Session {
             me,
             prepared,
             privileges,
+            helper: options.helper,
+            takeover: options.takeover,
+            host_port,
+            candidates: VecDeque::new(),
+            left: String::new(),
+            notice: None,
             log_dir: options.log_dir,
             service_address: options.host.clone(),
             link: Link::Member { client, updates },

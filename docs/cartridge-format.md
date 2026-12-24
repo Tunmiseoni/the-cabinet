@@ -79,6 +79,16 @@ max_members = 8          # the Cabinet refuses joins beyond this
 late_join   = "always"   # "never" | "always" | "ask" (the session program answers a join.request)
 ```
 
+When the host leaves, closes or stops answering, the room passes to the member who has been in it
+longest among those whose Cabinet can host it (`RoomMember.host_port`, the port it would open the
+room on; absent before 2.4 and when its helper or tailnet would not let it host). That member opens
+a new room with the same build on its own Cabinet and everyone else joins it without being asked;
+a member who cannot reach that host within 20 seconds tries the next one in the same order. A
+running game does not survive this: every member's programs get `stop`, and the room starts again
+from gathering under the new host, whose programs later get `session.start` with `role: "host"`.
+Add-ons the room needed stay needed if the new host uses them. Rooms whose members are all on
+Cabinets before 2.4 still close with their host.
+
 ### 3.1 `[look]` (optional)
 
 How the Cabinet draws the cartridge: its label on the shelf and the backdrop, and the marquee while

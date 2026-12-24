@@ -93,6 +93,9 @@ pub struct RoomMember {
     /// The member's Cabinet version; absent from Cabinets before 2.3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// The port this member opens the room on if the host leaves; absent when it cannot take over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +134,15 @@ impl Room {
         self.members.iter_mut().find(|member| member.id == id)
     }
 
+    /// The members who take the room over when the host leaves, first to last: by join order.
+    pub fn successors(&self) -> Vec<RoomMember> {
+        self.members
+            .iter()
+            .filter(|member| member.id != self.host && member.host_port.is_some())
+            .cloned()
+            .collect()
+    }
+
     /// Each member with the needed add-ons they are not using, by title.
     pub fn missing(&self) -> Vec<(String, Vec<String>)> {
         self.members
@@ -160,6 +172,8 @@ pub struct Joiner {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +313,7 @@ impl RoomHost {
             addons: Vec::new(),
             using: Vec::new(),
             app: request.member.app.clone(),
+            host_port: request.member.host_port,
         };
         if !address.is_loopback() && !self.hooks.verify(&member.id, address) {
             return Err(JoinError::Unverified);
@@ -336,6 +351,7 @@ impl RoomHost {
                     existing.address = member.address.clone();
                     existing.name = member.name.clone();
                     existing.app = member.app.clone();
+                    existing.host_port = member.host_port;
                 }
                 None => {
                     if room.members.len() as u32 >= room.max_members {

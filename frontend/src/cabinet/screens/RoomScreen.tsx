@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { cartridgeAction, cartridgeStart, cartridgeStop } from "../api";
 import { useControls, type Control } from "../controls";
@@ -73,6 +73,19 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
   const hostName =
     room.members.find((member) => member.id === room.host)?.name ?? "the host";
   const ended = session.ended;
+  const successor = room.members.find(
+    (member) => member.id !== room.host && member.hostPort !== undefined,
+  );
+  const lastHost = useRef(room.host);
+  useEffect(() => {
+    if (lastHost.current === room.host) return;
+    lastHost.current = room.host;
+    kit.toast(
+      room.host === me.id
+        ? "The host left. You're hosting the room now."
+        : `The host left. ${hostName} is hosting the room now.`,
+    );
+  }, [room.host, me.id, hostName, kit]);
   const buttons = session.ui.filter(
     (widget): widget is Extract<Widget, { kind: "button" }> =>
       widget.kind === "button",
@@ -166,7 +179,11 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
       void kit.data.shelf.refresh();
       kit.showOnShelf(card.key);
       kit.toast(
-        session.role === "host" ? "Your room is closed." : "You left the room.",
+        session.role !== "host"
+          ? "You left the room."
+          : successor
+            ? `You left. ${successor.name} is hosting the room now.`
+            : "Your room is closed.",
       );
     });
 
@@ -201,7 +218,8 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
     B: ended
       ? { label: "Back to shelf", run: toShelf }
       : {
-          label: session.role === "host" ? "Close room" : "Leave room",
+          label:
+            session.role === "host" && !successor ? "Close room" : "Leave room",
           run: leave,
         },
     X:
@@ -231,7 +249,19 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
 
   if (playing) return <GameSlot />;
 
-  const problem = session.error ?? room.message;
+  const problem = session.notice ? null : (session.error ?? room.message);
+  const phase = ended
+    ? "closed"
+    : session.notice
+      ? "changing hosts"
+      : PHASE[room.phase];
+  const waiting =
+    session.notice ??
+    (room.phase === "gathering"
+      ? session.role === "host"
+        ? "Waiting for friends. Press Start when everyone is in."
+        : `Waiting for ${hostName} to start.`
+      : "Starting…");
 
   if (fight) {
     const seatLine = (slot: { label: string; occupant?: string }) => {
@@ -290,13 +320,7 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
           </p>
         ))}
         {session.ui.length === 0 && !ended && (
-          <p className="say">
-            {room.phase === "gathering"
-              ? session.role === "host"
-                ? "Waiting for friends. Press Start when everyone is in."
-                : `Waiting for ${hostName} to start.`
-              : "Starting…"}
-          </p>
+          <p className="say">{waiting}</p>
         )}
         {ended && <p className="say">The room has closed.</p>}
         {problem && <p className="say err">{problem}</p>}
@@ -319,7 +343,7 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
         <div className="vs-foot">
           <span>
             {session.role === "host" ? "Your room" : `Room on ${hostName}`} ·{" "}
-            {room.members.length} in · {ended ? "closed" : PHASE[room.phase]}
+            {room.members.length} in · {phase}
           </span>
           <div className="vs-next">
             {next.length > 0 && (
@@ -358,7 +382,7 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
         <span>
           <b>{room.cartridge.title}</b> ·{" "}
           {session.role === "host" ? "your room" : `room on ${hostName}`} ·{" "}
-          {ended ? "closed" : PHASE[room.phase]}
+          {phase}
         </span>
         {styled && (
           <button type="button" className="stylebtn" onClick={toggleStyle}>
@@ -383,13 +407,7 @@ function Room({ kit, session }: { kit: Kit; session: SessionView }) {
         />
       ))}
       {session.ui.length === 0 && !ended && (
-        <p className="say">
-          {room.phase === "gathering"
-            ? session.role === "host"
-              ? "Waiting for friends. Press Start when everyone is in."
-              : `Waiting for ${hostName} to start.`
-            : "Starting…"}
-        </p>
+        <p className="say">{waiting}</p>
       )}
       {ended && <p className="say">The room has closed.</p>}
       {problem && <p className="say err">{problem}</p>}

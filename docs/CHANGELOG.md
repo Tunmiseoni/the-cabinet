@@ -4,6 +4,11 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
+## 2.4.0 — unreleased
+
+- **The room outlives its host.** When the host leaves, quits or drops off the tailnet, the room is not closed any more: whoever has been in the room longest becomes the new host, and everyone else moves over to their room on their own. A game in progress stops, and the new host presses Start when everyone is back. If the host simply vanishes, this takes about 15 seconds. It needs everyone on The Cabinet 2.4; someone who couldn't host (no tailnet address, or their helper is missing) is skipped.
+- A host whose room will carry on sees **Leave room** instead of **Close room**.
+
 ## 2.3.0 — 2026-12-22
 
 - **Mod downloads pick up where they stopped.** If the connection drops, Tailscale goes off or you quit The Cabinet, the part already downloaded is kept and the download carries on from there next time. Big mods and cartridges are no longer cut off after 10 minutes.

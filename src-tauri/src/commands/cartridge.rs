@@ -5,7 +5,9 @@ use crate::cartridge::install::{self, Installer};
 use crate::cartridge::privileged;
 use crate::cartridge::registry::{self, CartridgeRef, Entry};
 use crate::cartridge::room::RoomClient;
-use crate::cartridge::runtime::{HostOptions, JoinOptions, Me, Prepared, Session, SessionView};
+use crate::cartridge::runtime::{
+    HostOptions, JoinOptions, Listen, Me, Prepared, Session, SessionView,
+};
 use crate::cartridge::shelf::Peer;
 use crate::cartridge::store::{Installed, Store};
 use crate::cartridge::trust::{
@@ -448,6 +450,39 @@ fn install_session(app: &AppHandle, session: Session) -> SessionView {
     view
 }
 
+/// Where this Cabinet opens a room, so friends can reach it; an error when it is not on the tailnet.
+fn listen(app: &AppHandle, local: &Local) -> crate::error::Result<Listen> {
+    let provider = local.provider.clone();
+    let verify = Arc::new(move |member_id: &str, address: IpAddr| {
+        let node_id = member_id.split('#').next().unwrap_or(member_id);
+        provider.as_ref().is_some_and(|provider| {
+            provider
+                .address(node_id)
+                .ok()
+                .flatten()
+                .is_some_and(|known| known == address.to_string())
+        })
+    });
+    let (addresses, problem) = super::shelf::ensure_listening(app)?;
+    if !addresses
+        .iter()
+        .any(|address| address.ip().to_string() == local.address)
+    {
+        match problem {
+            Some(err) => log::warn!("cannot host on {}: {err}", local.address),
+            None => log::warn!("cannot host: not listening on {}", local.address),
+        }
+        return Err("This computer isn't on the tailnet right now, so friends couldn't reach your room. Check that Tailscale is running and signed in, then try again.".into());
+    }
+    Ok(Listen {
+        router: super::shelf::router(app),
+        addresses,
+        address: local.address.clone(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        verify,
+    })
+}
+
 #[tauri::command(async)]
 pub fn cartridge_host(
     app: AppHandle,
@@ -466,37 +501,11 @@ pub fn cartridge_host(
         store.mark_addons_used(&prepared.addons, crate::time::now_ms())?;
         Ok(prepared)
     })?;
-    let provider = local.provider.clone();
-    let verify = Arc::new(move |member_id: &str, address: IpAddr| {
-        let node_id = member_id.split('#').next().unwrap_or(member_id);
-        provider.as_ref().is_some_and(|provider| {
-            provider
-                .address(node_id)
-                .ok()
-                .flatten()
-                .is_some_and(|known| known == address.to_string())
-        })
-    });
-    let (addresses, problem) = super::shelf::ensure_listening(&app)?;
-    if !addresses
-        .iter()
-        .any(|address| address.ip().to_string() == local.address)
-    {
-        match problem {
-            Some(err) => log::warn!("cannot host on {}: {err}", local.address),
-            None => log::warn!("cannot host: not listening on {}", local.address),
-        }
-        return Err("This computer isn't on the tailnet right now, so friends couldn't reach your room. Check that Tailscale is running and signed in, then try again.".into());
-    }
     let session = Session::host(
         prepared,
-        local.me,
+        local.me.clone(),
         HostOptions {
-            router: super::shelf::router(&app),
-            addresses,
-            address: local.address,
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
-            verify,
+            listen: listen(&app, &local)?,
             log_dir: log_dir(&app)?,
             helper: privileged::system(),
             shelf_port: local.port,
@@ -567,6 +576,9 @@ pub fn cartridge_join(
         host: host.clone(),
         port,
     };
+    let takeover = listen(&app, &local)
+        .inspect_err(|err| log::info!("this Cabinet cannot take the room over: {err}"))
+        .ok();
     let session = Session::join(
         move |room| {
             let cartridge = CartridgeRef {
@@ -597,6 +609,7 @@ pub fn cartridge_join(
             log_dir: log_dir(&app)?,
             helper: privileged::system(),
             shelf_port: local.port,
+            takeover,
         },
         observer(&app),
     )?;
