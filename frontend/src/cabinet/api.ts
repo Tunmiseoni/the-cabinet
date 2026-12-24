@@ -130,6 +130,9 @@ export const addonSetEnabled = (
   enabled: boolean,
 ) => invoke<void>("addon_set_enabled", { publisher, id, enabled });
 
+export const addonSetKept = (publisher: string, id: string, keep: boolean) =>
+  invoke<string[]>("addon_set_kept", { publisher, id, keep });
+
 export const addonSetPrivate = (
   publisher: string,
   id: string,

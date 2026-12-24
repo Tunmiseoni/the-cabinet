@@ -24,6 +24,8 @@ pub struct AddonListed {
     pub entry: AddonEntry,
     pub trust: PublisherView,
     pub target_title: Option<String>,
+    /// Its files are in the game now, put there by The Cabinet because the player keeps it.
+    pub in_game: bool,
 }
 
 fn target_title(store: &crate::cartridge::store::Store, target: &CartridgeRef) -> Option<String> {
@@ -47,10 +49,139 @@ pub fn addon_list(app: AppHandle) -> CommandResult<Vec<AddonListed>> {
                     .registry()
                     .publisher_view(entry.publisher_key.as_ref()),
                 target_title: target_title(store, &entry.target),
+                in_game: store.is_kept(entry),
                 entry: entry.clone(),
             })
             .collect())
     })?)
+}
+
+/// Refuses while the game, or a session of it, runs: kept add-ons change only while it is closed.
+pub(crate) fn ensure_closed(app: &AppHandle, cartridge: &CartridgeRef) -> crate::error::Result<()> {
+    if current_session(app).is_some_and(|session| session.cartridge() == cartridge) {
+        return Err("Leave the room first: the game is running from The Cabinet.".into());
+    }
+    if let Some(program) = with_store(app, |store| Ok(store.game_running(cartridge)))? {
+        return Err(format!("Close the game first ({program} is running).").into());
+    }
+    Ok(())
+}
+
+/// Puts the kept add-ons of `cartridge` in the game and takes out the rest; notes are logged.
+fn sync_kept(app: &AppHandle, cartridge: &CartridgeRef) -> crate::error::Result<Vec<String>> {
+    let notes = with_store(app, |store| store.apply_kept(cartridge, true))?;
+    for note in &notes {
+        log::warn!("{note}");
+    }
+    Ok(notes)
+}
+
+/// Before a session or at startup: brings the game in line with the kept add-ons when it is closed.
+pub(crate) fn settle_kept(app: &AppHandle, cartridge: &CartridgeRef) {
+    let closed = with_store(app, |store| Ok(store.game_running(cartridge).is_none()));
+    if closed.unwrap_or(false) {
+        if let Err(err) = sync_kept(app, cartridge) {
+            log::warn!("cannot update the add-ons kept in {cartridge}: {err}");
+        }
+    }
+}
+
+pub fn settle_kept_on_startup(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cartridges = with_store(&app, |store| {
+            let mut cartridges: Vec<CartridgeRef> = store
+                .ledger()?
+                .placed
+                .into_iter()
+                .map(|placed| placed.cartridge)
+                .collect();
+            cartridges.extend(
+                store
+                    .registry()
+                    .addons
+                    .iter()
+                    .filter(|entry| entry.keep)
+                    .map(|entry| entry.target.clone()),
+            );
+            cartridges.sort();
+            cartridges.dedup();
+            Ok(cartridges)
+        });
+        match cartridges {
+            Ok(cartridges) => cartridges
+                .iter()
+                .for_each(|cartridge| settle_kept(&app, cartridge)),
+            Err(err) => log::warn!("cannot read the add-ons kept in games: {err}"),
+        }
+    });
+}
+
+/// Keeps the add-on in the game outside sessions, or takes it out again. Returns notes about files
+/// that changed after The Cabinet put them there (those are left in place).
+#[tauri::command(async)]
+pub fn addon_set_kept(
+    app: AppHandle,
+    publisher: String,
+    id: String,
+    keep: bool,
+) -> CommandResult<Vec<String>> {
+    let addon = CartridgeRef { publisher, id };
+    let target = with_store(&app, |store| {
+        let entry = store
+            .addon(&addon)
+            .ok_or_else(|| format!("the add-on {addon} is not installed"))?;
+        let manifest = store.manifest(&store.active_digest(&entry.target)?)?;
+        let installs = manifest
+            .addon_slot(&entry.slot)
+            .is_some_and(|slot| slot.install.is_some());
+        if keep && !installs {
+            return Err(format!(
+                "{} can't be kept in the game: {} doesn't say where its mods go",
+                entry.title, manifest.title
+            )
+            .into());
+        }
+        if keep && matches!(entry.origin, Origin::Folder { .. }) {
+            return Err(format!(
+                "{} came from the game's mods folder, so it is in the game already",
+                entry.title
+            )
+            .into());
+        }
+        Ok(entry.target.clone())
+    })?;
+    ensure_closed(&app, &target)?;
+    with_store(&app, |store| {
+        store.update_addon(&addon, |entry| {
+            entry.keep = keep;
+            entry.enabled |= keep;
+        })
+    })?;
+    match sync_kept(&app, &target) {
+        Ok(notes) => Ok(notes),
+        Err(err) => {
+            if keep {
+                with_store(&app, |store| {
+                    store.update_addon(&addon, |entry| entry.keep = false)
+                })?;
+            }
+            Err(err.into())
+        }
+    }
+}
+
+/// The target of a held add-on that is kept in the game, which a change to it has to update.
+fn kept_target(
+    app: &AppHandle,
+    addon: &CartridgeRef,
+) -> crate::error::Result<Option<CartridgeRef>> {
+    with_store(app, |store| {
+        Ok(store
+            .addon(addon)
+            .filter(|entry| entry.keep)
+            .map(|entry| entry.target.clone()))
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,9 +235,19 @@ pub fn addon_inspect(app: AppHandle, path: PathBuf) -> CommandResult<AddonInspec
 
 #[tauri::command(async)]
 pub fn addon_install(app: AppHandle, path: PathBuf) -> CommandResult<AddonEntry> {
-    Ok(with_store(&app, |store| {
+    let inspected = addon::inspect(&path).map_err(crate::error::CabinetError::from)?;
+    let reference = CartridgeRef::new(inspected.publisher.as_ref(), &inspected.manifest.id);
+    let kept = kept_target(&app, &reference)?;
+    if let Some(target) = &kept {
+        ensure_closed(&app, target)?;
+    }
+    let entry = with_store(&app, |store| {
         store.install_addon(&path, crate::time::now_ms(), true)
-    })?)
+    })?;
+    if let Some(target) = &kept {
+        sync_kept(&app, target)?;
+    }
+    Ok(entry)
 }
 
 #[tauri::command(async)]
@@ -141,9 +282,20 @@ pub fn addon_set_enabled(
     enabled: bool,
 ) -> CommandResult<()> {
     let addon = CartridgeRef { publisher, id };
-    Ok(with_store(&app, |store| {
-        store.update_addon(&addon, |entry| entry.enabled = enabled)
-    })?)
+    let kept = kept_target(&app, &addon)?.filter(|_| !enabled);
+    if let Some(target) = &kept {
+        ensure_closed(&app, target)?;
+    }
+    with_store(&app, |store| {
+        store.update_addon(&addon, |entry| {
+            entry.enabled = enabled;
+            entry.keep &= enabled;
+        })
+    })?;
+    if let Some(target) = &kept {
+        sync_kept(&app, target)?;
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -175,7 +327,14 @@ pub fn addon_remove(app: AppHandle, publisher: String, id: String) -> CommandRes
     if in_use {
         return Err("this add-on is in use in the running session; stop using it first".into());
     }
+    let kept = kept_target(&app, &addon)?;
+    if let Some(target) = &kept {
+        ensure_closed(&app, target)?;
+    }
     with_store(&app, |store| store.remove_addon(&addon))?;
+    if let Some(target) = &kept {
+        sync_kept(&app, target)?;
+    }
     Ok(())
 }
 
@@ -371,7 +530,24 @@ pub fn addon_conflicts(
 #[tauri::command(async)]
 pub fn addon_move(app: AppHandle, publisher: String, id: String, up: bool) -> CommandResult<()> {
     let addon = CartridgeRef { publisher, id };
-    Ok(with_store(&app, |store| store.move_addon(&addon, up))?)
+    let kept = with_store(&app, |store| {
+        let target = store.addon(&addon).map(|entry| entry.target.clone());
+        Ok(target.filter(|target| {
+            store
+                .registry()
+                .addons
+                .iter()
+                .any(|entry| &entry.target == target && entry.keep)
+        }))
+    })?;
+    if let Some(target) = &kept {
+        ensure_closed(&app, target)?;
+    }
+    with_store(&app, |store| store.move_addon(&addon, up))?;
+    if let Some(target) = &kept {
+        sync_kept(&app, target)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

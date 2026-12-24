@@ -7,6 +7,7 @@ import {
   addonInstall,
   addonRemove,
   addonSetEnabled,
+  addonSetKept,
   addonSetPrivate,
   roomDropAddon,
   roomUseAddon,
@@ -105,6 +106,11 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
   const refresh = async () => {
     await kit.data.addons.refresh();
   };
+  const keepable = (entry: AddonEntry) =>
+    entry.origin?.kind !== "folder" &&
+    listed.addonSlots.some(
+      (slot) => slot.slot === entry.slot && Boolean(slot.install),
+    );
 
   const addFromFile = () =>
     void kit.run(async () => {
@@ -247,7 +253,7 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
           {clash.paths.length > 3 && ` and ${clash.paths.length - 3} more`}.
         </span>
       ))}
-      {mine.map(({ entry, trust }, index) => (
+      {mine.map(({ entry, trust, inGame }, index) => (
         <div key={entry.addon.publisher + entry.addon.id} className="addon">
           <div className="line">
             <span>
@@ -260,6 +266,7 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
                 {entry.lastUsed
                   ? ` · last used ${ago(entry.lastUsed)}`
                   : " · not used yet"}
+                {inGame && " · in the game"}
               </span>
             </span>
             <Seal
@@ -305,6 +312,33 @@ export function CartridgeAddons({ kit, listed }: { kit: Kit; listed: Listed }) {
               />
               Offer to my room
             </label>
+            {keepable(entry) && (
+              <label className="field check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(entry.keep)}
+                  disabled={kit.busy}
+                  onChange={(event) => {
+                    const keep = event.target.checked;
+                    void kit.run(async () => {
+                      const notes = await addonSetKept(
+                        entry.addon.publisher,
+                        entry.addon.id,
+                        keep,
+                      );
+                      await refresh();
+                      kit.toast(
+                        keep
+                          ? `${entry.title} stays in ${title}, also when you start it yourself.`
+                          : `${entry.title} is out of ${title}; it goes in only during your sessions.`,
+                      );
+                      for (const note of notes) kit.toast(note, true);
+                    });
+                  }}
+                />
+                Keep in the game
+              </label>
+            )}
             {mine.length > 1 && (
               <span>
                 <button

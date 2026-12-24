@@ -281,6 +281,16 @@ pub fn cartridge_uninstall(
     if current_session(&app).is_some_and(|session| session.cartridge() == &cartridge) {
         return Err("stop the session before uninstalling its cartridge".into());
     }
+    let kept = with_store(&app, |store| {
+        Ok(!store.kept_plan(&cartridge, false)?.is_empty())
+    })?;
+    if kept {
+        super::addons::ensure_closed(&app, &cartridge)?;
+        let notes = with_store(&app, |store| store.apply_kept(&cartridge, false))?;
+        for note in notes {
+            log::warn!("{note}");
+        }
+    }
     let platform = platform()?;
     let log_dir = log_dir(&app)?;
     Ok(with_store(&app, |store| {
@@ -496,6 +506,7 @@ pub fn cartridge_host(
     settle(&app);
     let local = local(&app, loopback.unwrap_or(false))?;
     let cartridge = CartridgeRef { publisher, id };
+    super::addons::settle_kept(&app, &cartridge);
     let prepared = with_store(&app, |store| {
         let prepared = Prepared::from_store(store, &cartridge, None, platform()?)?;
         store.mark_addons_used(&prepared.addons, crate::time::now_ms())?;
@@ -595,6 +606,7 @@ pub fn cartridge_join(
                 log::info!("fetching the room's build of {cartridge} from the host");
                 super::shelf::fetch_trusted_and_install(&prepare_app, &[holder], &room.digest)?;
             }
+            super::addons::settle_kept(&prepare_app, &cartridge);
             with_store(&prepare_app, |store| {
                 let prepared =
                     Prepared::from_store(store, &cartridge, Some(&room.digest), platform)?;

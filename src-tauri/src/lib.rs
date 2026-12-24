@@ -133,6 +133,7 @@ pub fn run() {
 
             commands::helper::sweep_on_startup();
             commands::cartridge::reconcile_cas_on_startup(app.handle());
+            commands::addons::settle_kept_on_startup(app.handle());
             commands::shelf::start(app.handle());
 
             let verbose = verbose_logging_requested(app.handle());
@@ -189,6 +190,7 @@ pub fn run() {
             commands::addons::addon_find,
             commands::addons::addon_import,
             commands::addons::addon_set_enabled,
+            commands::addons::addon_set_kept,
             commands::addons::addon_set_private,
             commands::addons::addon_remove,
             commands::addons::room_cancel_addon,

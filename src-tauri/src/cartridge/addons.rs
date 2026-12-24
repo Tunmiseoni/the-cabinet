@@ -121,6 +121,9 @@ pub struct AddonEntry {
     pub earlier: Vec<Earlier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used: Option<u64>,
+    /// The player keeps it in the game outside sessions (slots with an `install` folder only).
+    #[serde(default)]
+    pub keep: bool,
 }
 
 pub fn target_of(inspected: &InspectedAddon) -> CartridgeRef {
@@ -255,6 +258,7 @@ impl Store {
                 earlier
             }),
             last_used: previous.as_ref().and_then(|old| old.last_used),
+            keep: previous.as_ref().is_some_and(|old| old.keep),
             addon: reference,
             digest: digest.clone(),
             files: Some(inspected.files_digest()),
@@ -323,6 +327,7 @@ impl Store {
                 .join(archive::FILES_DIR)
                 .to_string_lossy()
                 .into_owned(),
+            kept: false,
         }
     }
 
@@ -337,7 +342,10 @@ impl Store {
             .iter()
             .filter(|entry| entry.enabled && &entry.target == cartridge)
             .filter(|entry| manifest.addon_slot(&entry.slot).is_some())
-            .map(|entry| self.active_addon(entry))
+            .map(|entry| ActiveAddon {
+                kept: self.is_kept(entry),
+                ..self.active_addon(entry)
+            })
             .collect()
     }
 

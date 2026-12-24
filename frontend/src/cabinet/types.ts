@@ -65,6 +65,8 @@ export interface AddonSlot {
   label: string;
   extensions: string[];
   scan?: string;
+  install?: string;
+  process?: string[];
 }
 
 export interface FoundAddon {
@@ -110,6 +112,7 @@ export interface AddonEntry {
   origin: AddonOrigin;
   earlier?: { version: string; digest: string; addedAt: number }[];
   lastUsed?: number;
+  keep?: boolean;
 }
 
 export type AddonOrigin =
@@ -126,6 +129,7 @@ export interface AddonListed {
   entry: AddonEntry;
   trust: PublisherView;
   targetTitle: string | null;
+  inGame: boolean;
 }
 
 export interface AddonInspection {
