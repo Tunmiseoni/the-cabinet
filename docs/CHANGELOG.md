@@ -4,9 +4,9 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
-## 2.4.0 — unreleased
+## 2.4.0 — 2026-12-24
 
-- **The room outlives its host.** When the host leaves, quits or drops off the tailnet, the room is not closed any more: whoever has been in the room longest becomes the new host, and everyone else moves over to their room on their own. A game in progress stops, and the new host presses Start when everyone is back. If the host simply vanishes, this takes about 15 seconds. It needs everyone on The Cabinet 2.4; someone who couldn't host (no tailnet address, or their helper is missing) is skipped.
+- **The room outlives its host.** When the host leaves, quits or drops off the tailnet, the room is not closed any more: whoever has been in the room longest becomes the new host, and everyone else moves over to their room on their own. A game in progress stops, and the new host presses Start when everyone is back. If the host simply vanishes, this takes up to about half a minute. It needs everyone on The Cabinet 2.4; someone who couldn't host (no tailnet address, or their helper is missing) is skipped.
 - A host whose room will carry on sees **Leave room** instead of **Close room**.
 - **Keep a mod in the game.** For games that support it, each mod in Settings → Cartridges → *the game* → Add-ons has a **Keep in the game** switch. A kept mod stays in the game's mods folder, so it also loads when you start the game yourself (from Steam, say), not only during Cabinet sessions. The Cabinet keeps track of every file it put there: switching it off, removing the mod or removing the cartridge takes out exactly those files, and an update swaps them for the new version. Your own mods in that folder are never touched. Mods you got from a friend's room can be kept too. The game has to be closed while you change a kept mod.
 
