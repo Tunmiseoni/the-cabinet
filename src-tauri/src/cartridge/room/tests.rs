@@ -54,6 +54,7 @@ fn room(late_join: LateJoin, max_members: u32) -> Room {
             addons: Vec::new(),
             using: Vec::new(),
             app: None,
+            host_port: None,
         }],
         message: None,
         revision: 0,
@@ -67,6 +68,7 @@ fn joiner(id: &str, digest: &str) -> JoinRequest {
             id: id.to_string(),
             name: format!("{id}-name"),
             app: Some("2.3.0".to_string()),
+            host_port: None,
         },
         digest: digest.to_string(),
     }
@@ -334,4 +336,30 @@ fn a_joiner_brings_its_cabinet_version() {
     let (host, _) = host(room(LateJoin::Always, 8), Hooks::default());
     let room = host.join(&joiner("nJOIN", "d1"), loopback()).unwrap();
     assert_eq!(room.member("nJOIN").unwrap().app.as_deref(), Some("2.3.0"));
+}
+
+#[test]
+fn the_longest_member_who_can_host_takes_over() {
+    let (host, _) = host(room(LateJoin::Always, 8), Hooks::default());
+    let can_host = |id: &str, port: u16| JoinRequest {
+        member: Joiner {
+            host_port: Some(port),
+            ..joiner(id, "d1").member
+        },
+        digest: "d1".to_string(),
+    };
+    host.join(&joiner("n2", "d1"), loopback()).unwrap();
+    host.join(&can_host("n3", 47_001), loopback()).unwrap();
+    host.join(&can_host("n4", 47_002), loopback()).unwrap();
+    let order: Vec<String> = host
+        .snapshot()
+        .successors()
+        .into_iter()
+        .map(|member| member.id)
+        .collect();
+    assert_eq!(order, ["n3", "n4"]);
+    host.join(&joiner("n3", "d1"), loopback()).unwrap();
+    let room = host.snapshot();
+    assert_eq!(room.successors()[0].id, "n4");
+    assert_eq!(room.successors()[0].host_port, Some(47_002));
 }

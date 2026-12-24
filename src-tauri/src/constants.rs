@@ -11,6 +11,7 @@ pub const ROOM_LONG_POLL: Duration = Duration::from_secs(20);
 pub const ROOM_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 pub const ROOM_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 pub const ROOM_HOST_LOST_AFTER: Duration = Duration::from_secs(15);
+pub const ROOM_HANDOVER_WAIT: Duration = Duration::from_secs(20);
 pub const SHELF_POLL: Duration = Duration::from_secs(60);
 pub const SHELF_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 pub const SHELF_DOWNLOAD_SLICE: Duration = Duration::from_secs(30);

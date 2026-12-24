@@ -96,11 +96,13 @@ impl Bench {
             self.prepared(),
             me(id),
             HostOptions {
-                router,
-                addresses,
-                address: "127.0.0.1".to_string(),
-                app_version: "0.1.15".to_string(),
-                verify: Arc::new(|_, _| true),
+                listen: Listen {
+                    router,
+                    addresses,
+                    address: "127.0.0.1".to_string(),
+                    app_version: "0.1.15".to_string(),
+                    verify: Arc::new(|_, _| true),
+                },
                 log_dir: self.scratch.path(&format!("logs/{id}")),
                 helper: self.helper.clone(),
                 shelf_port: 0,
@@ -110,7 +112,28 @@ impl Bench {
         .unwrap()
     }
 
+    fn takeover(&self) -> Listen {
+        let (router, addresses) = self.listen();
+        Listen {
+            router,
+            addresses,
+            address: "127.0.0.1".to_string(),
+            app_version: "0.1.15".to_string(),
+            verify: Arc::new(|_, _| true),
+        }
+    }
+
     fn join(&self, host: &Session, id: &str, name: &str) -> crate::error::Result<Session> {
+        self.join_with(host, id, name, None)
+    }
+
+    fn join_with(
+        &self,
+        host: &Session,
+        id: &str,
+        name: &str,
+        takeover: Option<Listen>,
+    ) -> crate::error::Result<Session> {
         let store = Arc::clone(&self.store);
         Session::join(
             move |cartridge| {
@@ -134,6 +157,7 @@ impl Bench {
                 log_dir: self.scratch.path(&format!("logs/{id}")),
                 helper: self.helper.clone(),
                 shelf_port: 0,
+                takeover,
             },
             quiet(),
         )
@@ -141,7 +165,16 @@ impl Bench {
 }
 
 fn eventually(what: &str, session: &Session, check: impl Fn(&SessionView) -> bool) -> SessionView {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    eventually_within(Duration::from_secs(30), what, session, check)
+}
+
+fn eventually_within(
+    timeout: Duration,
+    what: &str,
+    session: &Session,
+    check: impl Fn(&SessionView) -> bool,
+) -> SessionView {
+    let deadline = Instant::now() + timeout;
     loop {
         let view = session.view();
         if check(&view) {
@@ -307,6 +340,77 @@ fn a_crashing_game_ends_the_session_for_everyone() {
 }
 
 #[test]
+fn the_longest_member_who_can_host_takes_the_room_over_when_the_host_leaves() {
+    let bench = bench("rt-handover", "");
+    let host = bench.host("nHOST");
+    let plain = bench.join(&host, "nPLAIN", "plain").unwrap();
+    let first = bench
+        .join_with(&host, "nFIRST", "first", Some(bench.takeover()))
+        .unwrap();
+    let second = bench
+        .join_with(&host, "nSECOND", "second", Some(bench.takeover()))
+        .unwrap();
+    eventually("everyone in the room", &host, |view| {
+        view.room.members.len() == 4
+    });
+    block_on(host.start()).unwrap();
+    eventually("everyone playing", &host, |view| {
+        view.room.members.iter().all(|m| m.status == Status::Ready)
+    });
+
+    block_on(host.stop());
+    let took_over = eventually("the first member to host", &first, |view| {
+        view.role == Role::Host && view.room.members.len() == 3
+    });
+    assert_eq!(took_over.room.host, "nFIRST");
+    assert_eq!(took_over.room.phase, Phase::Gathering);
+    assert!(took_over.running.is_empty());
+    assert!(took_over.notice.is_none());
+    assert!(took_over.error.is_none());
+    let moved = eventually("the second member to move", &second, |view| {
+        view.room.host == "nFIRST" && view.notice.is_none()
+    });
+    assert_eq!(moved.role, Role::Member);
+    assert!(moved.running.is_empty());
+    assert!(!moved.ended);
+    assert_eq!(moved.room.members[0].id, "nFIRST");
+    let stayed = eventually("the member who cannot host to move too", &plain, |view| {
+        view.room.host == "nFIRST" && view.notice.is_none()
+    });
+    assert!(!stayed.ended);
+    assert!(stayed.error.is_none());
+
+    block_on(first.start()).unwrap();
+    eventually("the new room playing", &first, |view| {
+        view.room.members.len() == 3 && view.room.members.iter().all(|m| m.status == Status::Ready)
+    });
+    block_on(plain.stop());
+    block_on(second.stop());
+    block_on(first.stop());
+}
+
+#[test]
+fn the_room_moves_on_when_the_host_vanishes() {
+    let bench = bench("rt-vanish", "");
+    let host = bench.host("nHOST");
+    let member = bench
+        .join_with(&host, "nMEMBER", "friend", Some(bench.takeover()))
+        .unwrap();
+    eventually("the member in the room", &host, |view| {
+        view.room.members.len() == 2
+    });
+    bench.listeners.lock_or_recover().remove(0);
+    let lost = crate::constants::ROOM_LONG_POLL + crate::constants::ROOM_HOST_LOST_AFTER;
+    let took_over = eventually_within(lost * 2, "the member to host", &member, |view| {
+        view.role == Role::Host
+    });
+    assert_eq!(took_over.room.host, "nMEMBER");
+    assert_eq!(took_over.room.members.len(), 1);
+    block_on(member.stop());
+    block_on(host.stop());
+}
+
+#[test]
 fn a_game_that_ignores_stop_is_killed_after_the_grace_period() {
     let bench = bench("rt-stubborn", "");
     let host = bench.host("nHOST");
@@ -340,11 +444,13 @@ fn checks_and_settings_gate_hosting_and_starting() {
         bench.prepared(),
         me("nHOST"),
         HostOptions {
-            router,
-            addresses,
-            address: "127.0.0.1".to_string(),
-            app_version: "0.1.15".to_string(),
-            verify: Arc::new(|_, _| true),
+            listen: Listen {
+                router,
+                addresses,
+                address: "127.0.0.1".to_string(),
+                app_version: "0.1.15".to_string(),
+                verify: Arc::new(|_, _| true),
+            },
             log_dir: bench.scratch.path("logs"),
             helper: None,
             shelf_port: 0,
@@ -378,6 +484,7 @@ fn a_member_without_the_rooms_build_is_told_to_install_it() {
             log_dir: bench.scratch.path("logs"),
             helper: None,
             shelf_port: 0,
+            takeover: None,
         },
         quiet(),
     )
@@ -1161,11 +1268,13 @@ fn withheld_capabilities_block_hosting_where_a_helper_exists() {
         bench.prepared(),
         me("nHOST"),
         HostOptions {
-            router,
-            addresses,
-            address: "127.0.0.1".to_string(),
-            app_version: "0.1.15".to_string(),
-            verify: Arc::new(|_, _| true),
+            listen: Listen {
+                router,
+                addresses,
+                address: "127.0.0.1".to_string(),
+                app_version: "0.1.15".to_string(),
+                verify: Arc::new(|_, _| true),
+            },
             log_dir: bench.scratch.path("logs"),
             helper: bench.helper.clone(),
             shelf_port: 0,
