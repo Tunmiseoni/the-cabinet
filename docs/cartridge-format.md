@@ -220,7 +220,25 @@ slot       = "paks"
 label      = "Pak mods (costumes, audio)"
 extensions = ["pak", "sig", "utoc", "ucas"]
 scan       = "${setting:game_dir}/RED/Content/Paks/~mods"   # optional
+install    = "${setting:game_dir}/RED/Content/Paks/~mods"   # optional, with `process`
+process    = ["GGST-Win64-Shipping.exe"]                     # the game's program file names
 ```
+
+`install` (optional, since 2.4) names the folder where the Cabinet itself puts the add-ons a player
+**keeps in the game**, a per-add-on switch, so they also load when the game is started outside The
+Cabinet. Like `scan` it starts with a `${setting:...}` folder, and it needs `process`: the game's
+program file names (no paths); a cartridge using them needs `min_cabinet = "2.4.0"`. Kept add-ons are changed only while none of those programs runs
+(matched by file name in any running program's command line, so a Windows game under CrossOver or
+Proton counts) and no Cabinet session of the cartridge is running; otherwise the change is refused
+with "Close the game first". Each kept add-on goes to `<install>/~cabinet-kept/<nn>-<id>/`, numbered
+in the player's load order. The Cabinet records every file it puts there with its SHA-256 (in
+`kept.json` in its data folder, written before the files are copied) and takes out exactly those
+files when the add-on is no longer kept, is switched off or removed, when the cartridge is
+uninstalled, or before putting a newer build in; a file that changed since is left in place and
+named. Files it did not put there are never touched. Add-ons added from the game's own mods folder
+are in the game already and cannot be kept. In a session, kept add-ons carry `kept: true` (§9) and
+the program does not place them again. Before each session and at startup, the Cabinet brings the
+folder in line with the kept add-ons when the game is closed.
 
 `scan` (optional) names the folder where the game's own mods already live, starting with a
 `${setting:...}` folder (only setting variables are allowed). The Cabinet lists what it finds there
@@ -426,11 +444,13 @@ Not part of the manifest; every `session` and `service` program implements it. T
 | `error` | `{ message, fatal }` |
 | `log` | `{ level, message }`, into the session log |
 
-An `addon` is `{ publisher, id, title, version, digest, slot, path }`, where `path` is the
+An `addon` is `{ publisher, id, title, version, digest, slot, path, kept? }`, where `path` is the
 read-only folder holding the add-on's `files/` content; the program copies what it needs and
 removes it again when the session ends. The list is in the player's load order, first to last: a
 program applies the add-ons in that order, so where two carry the same file the later one wins
 (for a game that loads mods by name, the program names its copies so they sort in list order).
+`kept: true` means the Cabinet already put the add-on in the slot's `install` folder, so the program
+leaves it alone.
 
 Non-JSON stdout lines are logged at `info`; stderr is always logged. Member ids are the network
 provider's node ids (+ an instance suffix on a shared machine).

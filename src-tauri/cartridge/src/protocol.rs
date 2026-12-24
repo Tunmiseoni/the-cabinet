@@ -43,6 +43,10 @@ pub struct ActiveAddon {
     pub digest: String,
     pub slot: String,
     pub path: String,
+    /// The player keeps it in the game: the Cabinet has already put its files in the slot's
+    /// `install` folder, so the program does not place it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

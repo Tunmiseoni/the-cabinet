@@ -414,6 +414,38 @@ fn validates_the_addon_scan_folder() {
 }
 
 #[test]
+fn validates_the_addon_install_folder() {
+    let slot = |extra: &str| {
+        format!(
+            "{TEST_MANIFEST}\n[[addons]]\nslot = \"paks\"\nlabel = \"Paks\"\nextensions = [\"pak\"]\n{extra}"
+        )
+    };
+    let good = parse(&slot(
+        "install = \"${setting:scratch_dir}/mods\"\nprocess = [\"Game.exe\"]\n",
+    ))
+    .unwrap();
+    let paks = good.addon_slot("paks").unwrap();
+    assert_eq!(paks.install.as_deref(), Some("${setting:scratch_dir}/mods"));
+    assert_eq!(paks.process, ["Game.exe"]);
+    assert_problem(
+        &slot("install = \"${setting:scratch_dir}/mods\"\n"),
+        "install needs `process`",
+    );
+    assert_problem(
+        &slot("process = [\"Game.exe\"]\n"),
+        "`process` is only used with `install`",
+    );
+    assert_problem(
+        &slot("install = \"/mods\"\nprocess = [\"Game.exe\"]\n"),
+        "install must start with",
+    );
+    assert_problem(
+        &slot("install = \"${setting:scratch_dir}/mods\"\nprocess = [\"bin/Game.exe\"]\n"),
+        "must be a program file name",
+    );
+}
+
+#[test]
 fn validates_assets_and_checks() {
     let both = format!(
         "{TEST_MANIFEST}\n[[assets]]\nid = \"a\"\nfile = \"files/a\"\n[assets.download.macos-aarch64]\nurl = \"https://x.test/a\"\nsha256 = \"{}\"\n",

@@ -193,6 +193,15 @@ impl Store {
         let Some(template) = &slot.scan else {
             return Ok(None);
         };
+        self.setting_folder(cartridge, template).map(Some)
+    }
+
+    /// A slot folder template (`scan`, `install`) with the cartridge's settings filled in.
+    pub(super) fn setting_folder(
+        &self,
+        cartridge: &CartridgeRef,
+        template: &str,
+    ) -> crate::error::Result<PathBuf> {
         let settings = &self.entry(cartridge)?.settings;
         let folder = vars::expand(template, |var| match var {
             Var::Setting(key) => settings
@@ -202,9 +211,9 @@ impl Store {
                 .filter(|value| !value.is_empty())
                 .map(str::to_string)
                 .ok_or_else(|| format!("set \"{key}\" first")),
-            _ => Err("only settings are allowed in a scan folder".to_string()),
+            _ => Err("only settings are allowed in an add-on folder".to_string()),
         })?;
-        Ok(Some(PathBuf::from(folder)))
+        Ok(PathBuf::from(folder))
     }
 
     /// The mods in each scanning slot's folder, each marked when an add-on of the same name and size is on.

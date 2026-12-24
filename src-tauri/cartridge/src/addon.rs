@@ -242,6 +242,8 @@ target = { publisher = "960e64aa657ec69b", id = "ggst" }
             label: "Pak mods".to_string(),
             extensions: vec!["pak".to_string(), "sig".to_string()],
             scan: None,
+            install: None,
+            process: Vec::new(),
         }
     }
 

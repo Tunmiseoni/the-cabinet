@@ -9,6 +9,7 @@ pub(crate) mod echo;
 pub(crate) mod footprint;
 pub(crate) mod import;
 pub(crate) mod install;
+pub(crate) mod kept;
 pub(crate) mod privileged;
 pub(crate) mod registry;
 pub(crate) mod room;

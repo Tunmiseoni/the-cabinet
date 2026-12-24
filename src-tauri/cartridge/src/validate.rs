@@ -470,6 +470,28 @@ impl Check<'_> {
                     ));
                 }
             }
+            if let Some(install) = &slot.install {
+                self.template(&format!("{what}: install"), install, &["setting"]);
+                if !install.starts_with("${setting:") {
+                    self.fail(format!(
+                        "{what}: install must start with a ${{setting:...}} folder"
+                    ));
+                }
+                if slot.process.is_empty() {
+                    self.fail(format!(
+                        "{what}: install needs `process`, the game's program names, so kept add-ons change only while the game is closed"
+                    ));
+                }
+            } else if !slot.process.is_empty() {
+                self.fail(format!("{what}: `process` is only used with `install`"));
+            }
+            for name in &slot.process {
+                if name.trim().is_empty() || name.contains(['/', '\\']) {
+                    self.fail(format!(
+                        "{what}: process \"{name}\" must be a program file name, not a path"
+                    ));
+                }
+            }
         }
     }
 
