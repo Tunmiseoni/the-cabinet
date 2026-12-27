@@ -4549,7 +4549,7 @@ dependencies = [
 
 [[package]]
 name = "the-cabinet"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "accessibility-sys",
  "cabinet-cartridge",
