@@ -125,7 +125,7 @@ fn service(
     out.say(&FromProgram::Ready {});
     out.log("echo-cart service up".to_string());
     for line in lines {
-        if let Line::Message(ToProgram::Stop {}) = decode::<ToProgram>(&line) {
+        if let Line::Message(ToProgram::Stop { .. }) = decode::<ToProgram>(&line) {
             return 0;
         }
     }
@@ -254,7 +254,7 @@ impl Session {
                     self.public["addons"] = json!(addon_ids(&addons));
                     self.publish(out);
                 }
-                ToProgram::Stop {} if !self.stubborn => return 0,
+                ToProgram::Stop { .. } if !self.stubborn => return 0,
                 _ => {}
             }
         }

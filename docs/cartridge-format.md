@@ -84,7 +84,7 @@ longest among those whose Cabinet can host it (`RoomMember.host_port`, the port 
 room on; absent before 2.4 and when its helper or tailnet would not let it host). That member opens
 a new room with the same build on its own Cabinet and everyone else joins it without being asked;
 a member who cannot reach that host within 20 seconds tries the next one in the same order. A
-running game does not survive this: every member's programs get `stop`, and the room starts again
+running game does not survive this: every member's programs get `stop` with `handover: true`, and the room starts again
 from gathering under the new host, whose programs later get `session.start` with `role: "host"`.
 Add-ons the room needed stay needed if the new host uses them. Rooms whose members are all on
 Cabinets before 2.4 still close with their host.
@@ -432,7 +432,7 @@ Not part of the manifest; every `session` and `service` program implements it. T
 | `join.request` | `{ member }`, only with `late_join = "ask"` |
 | `addons.changed` | `{ addons: [addon] }`: the session's add-ons changed (the player used or dropped one); only to cartridges that declare slots |
 | `action` | `{ id }`: the user pressed a cartridge button |
-| `stop` | `{}`: exit within the grace period |
+| `stop` | `{ handover?: true }`: exit within the grace period; `handover` (since 2.5) is set only when the room is passing to a new host, so the player has not left and the game may start again soon (a cartridge can keep what it opened, such as a launcher, running) |
 
 **Program → Cabinet (stdout):**
 
