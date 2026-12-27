@@ -13,6 +13,7 @@ mod logging;
 mod net;
 mod process;
 mod progress;
+mod shortcuts;
 mod supervisor;
 mod sync;
 mod tailscale;
@@ -87,7 +88,14 @@ pub fn run() {
         ))
         .build();
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if commands::shortcuts::main_instance() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            commands::shortcuts::raise(app);
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(log_plugin)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -96,6 +104,7 @@ pub fn run() {
         .manage(windowing::Host::new())
         .manage(commands::cartridge::Cartridges::default())
         .manage(commands::shelf::Shelf::default())
+        .manage(commands::shortcuts::Shortcuts::default())
         .setup(|app| {
             use tauri::{Emitter, Manager};
             let progress_app = app.handle().clone();
@@ -135,6 +144,17 @@ pub fn run() {
             commands::cartridge::reconcile_cas_on_startup(app.handle());
             commands::addons::settle_kept_on_startup(app.handle());
             commands::shelf::start(app.handle());
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    commands::shortcuts::opened(&handle, event.urls());
+                });
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    commands::shortcuts::opened(app.handle(), urls);
+                }
+            }
+            commands::shortcuts::refresh(app.handle());
 
             let verbose = verbose_logging_requested(app.handle());
             log::set_max_level(if verbose {
@@ -184,6 +204,7 @@ pub fn run() {
             commands::shelf::shelf_accept_update,
             commands::shelf::cartridge_pin,
             commands::shelf::cartridge_set_private,
+            commands::shortcuts::shortcut_take,
             commands::addons::addon_list,
             commands::addons::addon_inspect,
             commands::addons::addon_install,

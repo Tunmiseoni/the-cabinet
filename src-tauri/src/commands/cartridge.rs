@@ -183,7 +183,7 @@ pub(crate) fn install_file(
     let platform = platform()?;
     let log_dir = log_dir(app)?;
     let busy = busy(app);
-    with_store(app, |store| {
+    let installed = with_store(app, |store| {
         Installer {
             store,
             cabinet: cabinet_version(),
@@ -195,7 +195,9 @@ pub(crate) fn install_file(
             trust: catrust::system().as_deref(),
         }
         .install(path, settings, approval)
-    })
+    })?;
+    super::shortcuts::refresh(app);
+    Ok(installed)
 }
 
 #[tauri::command(async)]
@@ -293,7 +295,7 @@ pub fn cartridge_uninstall(
     }
     let platform = platform()?;
     let log_dir = log_dir(&app)?;
-    Ok(with_store(&app, |store| {
+    let problems = with_store(&app, |store| {
         install::uninstall(
             store,
             &cartridge,
@@ -302,7 +304,9 @@ pub fn cartridge_uninstall(
             privileged::system().as_deref(),
             catrust::system().as_deref(),
         )
-    })?)
+    })?;
+    super::shortcuts::refresh(&app);
+    Ok(problems)
 }
 
 #[derive(Debug, Clone, Serialize)]

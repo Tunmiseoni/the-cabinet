@@ -7,6 +7,7 @@ import type {
   AddonInspection,
   AddonListed,
   Approval,
+  CartridgeRef,
   FoundFolder,
   HelperStatus,
   Inspection,
@@ -79,6 +80,8 @@ export const shelfStage = (publisher: string, id: string, digest: string) =>
 
 export const shelfAcceptUpdate = (publisher: string, id: string) =>
   invoke<Installed>("shelf_accept_update", { publisher, id });
+
+export const shortcutTake = () => invoke<CartridgeRef | null>("shortcut_take");
 
 export const cartridgeHost = (publisher: string, id: string, loopback = false) =>
   invoke<SessionView>("cartridge_host", { publisher, id, loopback });

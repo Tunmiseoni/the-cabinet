@@ -716,6 +716,24 @@ function App({ kit, updater }: { kit: Kit; updater: Updater }) {
         />
       </section>
 
+      <section className="group" aria-label="Desktop">
+        <h3>Desktop</h3>
+        <Toggle
+          label="Put cartridges on the desktop"
+          hint="Each cartridge gets a shortcut that opens it here, and joins a friend's room for it when one is open."
+          checked={config.desktopShortcuts}
+          disabled={kit.busy}
+          onChange={(checked) =>
+            save(
+              { desktopShortcuts: checked },
+              checked
+                ? "Your cartridges are on the desktop."
+                : "The cartridge shortcuts are gone from the desktop.",
+            )
+          }
+        />
+      </section>
+
       <section className="group" aria-label="Updates">
         <h3>Updates</h3>
         <div className="setting">
