@@ -162,7 +162,7 @@ fn a_session_publishes_every_widget_and_reacts_to_events() {
         }
     }
 
-    program.send(&ToProgram::Stop {});
+    program.send(&ToProgram::Stop { handover: false });
     assert_eq!(program.exit_code(), Some(0));
 }
 
@@ -182,7 +182,7 @@ fn the_crash_button_exits_with_a_failure() {
 fn the_service_is_ready_and_stops_on_request() {
     let mut program = Program::start(&["--service"], Role::Host);
     assert_eq!(program.next(), FromProgram::Ready {});
-    program.send(&ToProgram::Stop {});
+    program.send(&ToProgram::Stop { handover: false });
     assert_eq!(program.exit_code(), Some(0));
 }
 

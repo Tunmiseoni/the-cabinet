@@ -82,7 +82,10 @@ pub enum ToProgram {
     #[serde(rename = "action")]
     Action { id: String },
     #[serde(rename = "stop")]
-    Stop {},
+    Stop {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        handover: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,7 +246,14 @@ mod tests {
                 "platform": "linux-x86_64"
             })
         );
-        assert_eq!(encode(&ToProgram::Stop {}), r#"{"type":"stop"}"#);
+        assert_eq!(
+            encode(&ToProgram::Stop { handover: false }),
+            r#"{"type":"stop"}"#
+        );
+        assert_eq!(
+            encode(&ToProgram::Stop { handover: true }),
+            r#"{"type":"stop","handover":true}"#
+        );
         assert_eq!(
             encode(&ToProgram::MemberState {
                 member_id: "n2".to_string(),
@@ -269,7 +279,8 @@ mod tests {
             ToProgram::Action {
                 id: "rematch".to_string(),
             },
-            ToProgram::Stop {},
+            ToProgram::Stop { handover: false },
+            ToProgram::Stop { handover: true },
         ];
         for message in to_program {
             assert_eq!(

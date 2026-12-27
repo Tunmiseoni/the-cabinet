@@ -956,8 +956,8 @@ impl Actor {
         self.asks.insert(member.id, reply);
     }
 
-    async fn stop_programs(&mut self) {
-        let farewell = protocol::encode(&ToProgram::Stop {});
+    async fn stop_programs(&mut self, handover: bool) {
+        let farewell = protocol::encode(&ToProgram::Stop { handover });
         let programs = std::mem::take(&mut self.programs);
         for kind in [Kind::Session, Kind::Service] {
             if let Some(child) = programs.get(&kind) {
@@ -991,7 +991,7 @@ impl Actor {
             .map(|host| host.name.clone())
             .unwrap_or_else(|| "the host".to_string());
         log::info!(target: LOG_TARGET, "{} left the room ({why}); handing it over", self.left);
-        self.stop_programs().await;
+        self.stop_programs(true).await;
         self.privileges.release();
         self.tree.cancel();
         self.tree = TaskTree::default();
@@ -1108,7 +1108,7 @@ impl Actor {
     }
 
     async fn shutdown(&mut self) {
-        self.stop_programs().await;
+        self.stop_programs(false).await;
         self.privileges.release();
         for (_, reply) in std::mem::take(&mut self.asks) {
             let _ = reply.send(Err("the room is closing".to_string()));
