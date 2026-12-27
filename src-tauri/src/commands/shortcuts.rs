@@ -115,7 +115,7 @@ fn installed(app: &AppHandle) -> crate::error::Result<Vec<Wanted>> {
 fn program(_app: &AppHandle) -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     if let Some(appimage) = _app.env().appimage {
-        return Some(appimage);
+        return Some(PathBuf::from(appimage));
     }
     std::env::current_exe().ok()
 }
