@@ -62,7 +62,7 @@ fn decode(value: &str) -> Option<String> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Webloc,
+    App,
     Url,
     Desktop,
 }
@@ -70,7 +70,7 @@ pub enum Kind {
 impl Kind {
     pub fn current() -> Self {
         if cfg!(target_os = "macos") {
-            Kind::Webloc
+            Kind::App
         } else if cfg!(windows) {
             Kind::Url
         } else {
@@ -80,7 +80,7 @@ impl Kind {
 
     fn extension(self) -> &'static str {
         match self {
-            Kind::Webloc => "webloc",
+            Kind::App => "app",
             Kind::Url => "url",
             Kind::Desktop => "desktop",
         }
@@ -102,14 +102,77 @@ pub struct Wanted {
     pub title: String,
 }
 
-pub fn contents(launcher: &Launcher, wanted: &Wanted) -> String {
+/// One file of a shortcut, at `rel` inside it (empty when the shortcut is a single file).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    pub rel: &'static str,
+    pub bytes: Vec<u8>,
+    pub executable: bool,
+}
+
+const APP_PLIST: &str = "Contents/Info.plist";
+const APP_PROGRAM: &str = "Contents/MacOS/open-cartridge";
+const APP_ICON: &str = "Contents/Resources/icon.icns";
+
+fn single(text: String) -> Vec<Part> {
+    vec![Part {
+        rel: "",
+        bytes: text.into_bytes(),
+        executable: cfg!(target_os = "linux"),
+    }]
+}
+
+pub fn parts(launcher: &Launcher, wanted: &Wanted) -> Vec<Part> {
     let link = link(&wanted.cartridge);
     match launcher.kind {
-        Kind::Webloc => format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-             <plist version=\"1.0\">\n<dict>\n\t<key>URL</key>\n\t<string>{link}</string>\n</dict>\n</plist>\n"
-        ),
+        Kind::App => {
+            let icon = launcher
+                .icon
+                .as_deref()
+                .and_then(|icon| fs::read(icon).ok());
+            let title = xml_escape(&one_line(&wanted.title));
+            let id = format!(
+                "com.the-cabinet.shortcut.{}",
+                hash(&link).chars().take(16).collect::<String>()
+            );
+            let icon_key = if icon.is_some() {
+                "\t<key>CFBundleIconFile</key>\n\t<string>icon</string>\n"
+            } else {
+                ""
+            };
+            let plist = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+                 <plist version=\"1.0\">\n<dict>\n\
+                 \t<key>CFBundleExecutable</key>\n\t<string>open-cartridge</string>\n\
+                 \t<key>CFBundleIdentifier</key>\n\t<string>{id}</string>\n\
+                 \t<key>CFBundleName</key>\n\t<string>{title}</string>\n\
+                 \t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\
+                 {icon_key}\
+                 \t<key>LSUIElement</key>\n\t<true/>\n\
+                 </dict>\n</plist>\n"
+            );
+            let mut parts = vec![
+                Part {
+                    rel: APP_PLIST,
+                    bytes: plist.into_bytes(),
+                    executable: false,
+                },
+                Part {
+                    rel: APP_PROGRAM,
+                    bytes: format!("#!/bin/sh\nexec /usr/bin/open '{link}'\n").into_bytes(),
+                    executable: true,
+                },
+            ];
+            if let Some(bytes) = icon {
+                parts.push(Part {
+                    rel: APP_ICON,
+                    bytes,
+                    executable: false,
+                });
+            }
+            parts
+        }
         Kind::Url => {
             let mut text = format!("[InternetShortcut]\r\nURL={link}\r\n");
             if let Some(icon) = launcher.icon.as_deref().and_then(Path::to_str) {
@@ -117,7 +180,7 @@ pub fn contents(launcher: &Launcher, wanted: &Wanted) -> String {
                     text.push_str(&format!("IconFile={icon}\r\nIconIndex=0\r\n"));
                 }
             }
-            text
+            single(text)
         }
         Kind::Desktop => {
             let title = one_line(&wanted.title);
@@ -135,13 +198,20 @@ pub fn contents(launcher: &Launcher, wanted: &Wanted) -> String {
             if let Some(icon) = &launcher.icon {
                 text.push_str(&format!("Icon={}\n", one_line(&icon.to_string_lossy())));
             }
-            text
+            single(text)
         }
     }
 }
 
 fn one_line(value: &str) -> String {
     value.replace(['\n', '\r'], " ")
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn exec_quote(value: &str) -> String {
@@ -185,11 +255,17 @@ pub fn file_stem(title: &str) -> String {
     }
 }
 
+fn single_file() -> Vec<String> {
+    vec![String::new()]
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Made {
     pub cartridge: CartridgeRef,
     pub path: PathBuf,
+    #[serde(default = "single_file")]
+    pub files: Vec<String>,
     pub sha256: String,
 }
 
@@ -221,10 +297,92 @@ fn hash(text: &str) -> String {
     cabinet_cartridge::digest::sha256_bytes(text.as_bytes())
 }
 
+fn hash_parts<'a>(parts: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> String {
+    let mut all = Vec::new();
+    for (rel, bytes) in parts {
+        all.extend_from_slice(rel.as_bytes());
+        all.push(0);
+        all.extend_from_slice(bytes.len().to_string().as_bytes());
+        all.push(0);
+        all.extend_from_slice(bytes);
+    }
+    cabinet_cartridge::digest::sha256_bytes(&all)
+}
+
+fn part_path(root: &Path, rel: &str) -> PathBuf {
+    if rel.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(rel)
+    }
+}
+
 fn ours(made: &Made) -> bool {
-    fs::read(&made.path)
-        .map(|bytes| cabinet_cartridge::digest::sha256_bytes(&bytes) == made.sha256)
-        .unwrap_or(false)
+    let mut read = Vec::new();
+    for rel in &made.files {
+        match fs::read(part_path(&made.path, rel)) {
+            Ok(bytes) => read.push((rel.as_str(), bytes)),
+            Err(_) => return false,
+        }
+    }
+    hash_parts(read.iter().map(|(rel, bytes)| (*rel, bytes.as_slice()))) == made.sha256
+}
+
+fn write_parts(root: &Path, parts: &[Part]) -> crate::error::Result<()> {
+    for part in parts {
+        let path = part_path(root, part.rel);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, &part.bytes)?;
+        #[cfg(unix)]
+        if part.executable {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    Ok(())
+}
+
+fn remove_parts(made: &Made, keep: &[&str]) -> std::io::Result<()> {
+    for rel in &made.files {
+        if keep.contains(&rel.as_str()) {
+            continue;
+        }
+        fs::remove_file(part_path(&made.path, rel))?;
+    }
+    if keep.is_empty() && made.files.iter().any(|rel| !rel.is_empty()) {
+        let _ = fs::remove_file(made.path.join("Contents").join(".DS_Store"));
+        let _ = fs::remove_file(made.path.join(".DS_Store"));
+        let mut dirs: Vec<PathBuf> = made
+            .files
+            .iter()
+            .flat_map(|rel| {
+                Path::new(rel)
+                    .ancestors()
+                    .skip(1)
+                    .filter(|dir| !dir.as_os_str().is_empty())
+                    .map(|dir| made.path.join(dir))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        dirs.sort_by_key(|dir| std::cmp::Reverse(dir.components().count()));
+        dirs.dedup();
+        for dir in dirs {
+            let _ = fs::remove_dir(dir);
+        }
+        fs::remove_dir(&made.path)?;
+    }
+    Ok(())
+}
+
+fn record_of(cartridge: &CartridgeRef, path: PathBuf, parts: &[Part]) -> Made {
+    Made {
+        cartridge: cartridge.clone(),
+        path,
+        files: parts.iter().map(|part| part.rel.to_string()).collect(),
+        sha256: hash_parts(parts.iter().map(|part| (part.rel, part.bytes.as_slice()))),
+    }
 }
 
 fn free_path(desktop: &Path, stem: &str, kind: Kind, taken: &[PathBuf]) -> PathBuf {
@@ -251,7 +409,7 @@ pub struct Synced {
 }
 
 /// Brings the shortcuts on `desktop` in line with `wanted`. A shortcut is only ever rewritten or
-/// removed while its file is still exactly what was written, so a file the player changed, or one
+/// removed while its files are still exactly what was written, so one the player changed, or one
 /// that was there before, is never touched; one the player deleted is not made again until the
 /// setting is switched off and on.
 pub fn sync(
@@ -268,7 +426,7 @@ pub fn sync(
     for made in record.made {
         let Some(want) = wanted.iter().find(|want| want.cartridge == made.cartridge) else {
             if ours(&made) {
-                match fs::remove_file(&made.path) {
+                match remove_parts(&made, &[]) {
                     Ok(()) => synced.removed.push(made.path.clone()),
                     Err(err) => {
                         log::warn!("cannot remove the shortcut {}: {err}", made.path.display());
@@ -278,15 +436,15 @@ pub fn sync(
             }
             continue;
         };
-        let text = contents(launcher, want);
-        if made.sha256 != hash(&text) && ours(&made) {
-            fs::write(&made.path, &text)?;
+        let parts = parts(launcher, want);
+        let fresh = record_of(&made.cartridge, made.path.clone(), &parts);
+        if made.sha256 != fresh.sha256 && ours(&made) {
+            let keep: Vec<&str> = parts.iter().map(|part| part.rel).collect();
+            remove_parts(&made, &keep)?;
+            write_parts(&made.path, &parts)?;
             after_write(&made.path);
             synced.written.push(made.path.clone());
-            kept.push(Made {
-                sha256: hash(&text),
-                ..made
-            });
+            kept.push(fresh);
         } else {
             kept.push(made);
         }
@@ -299,15 +457,11 @@ pub fn sync(
         fs::create_dir_all(desktop)?;
         let taken: Vec<PathBuf> = kept.iter().map(|made| made.path.clone()).collect();
         let path = free_path(desktop, &file_stem(&want.title), launcher.kind, &taken);
-        let text = contents(launcher, want);
-        fs::write(&path, &text)?;
+        let parts = parts(launcher, want);
+        write_parts(&path, &parts)?;
         after_write(&path);
         synced.written.push(path.clone());
-        kept.push(Made {
-            cartridge: want.cartridge.clone(),
-            path,
-            sha256: hash(&text),
-        });
+        kept.push(record_of(&want.cartridge, path, &parts));
     }
 
     Record { made: kept }.save(record_path)?;
@@ -330,6 +484,13 @@ mod tests {
             cartridge: cartridge(id),
             title: title.into(),
         }
+    }
+
+    fn text(launcher: &Launcher, wanted: &Wanted) -> String {
+        parts(launcher, wanted)
+            .into_iter()
+            .map(|part| String::from_utf8(part.bytes).unwrap())
+            .collect()
     }
 
     fn launcher(kind: Kind) -> Launcher {
@@ -389,15 +550,12 @@ mod tests {
         let want = wanted("sf3", "Street Fighter III: 3rd Strike");
         let link = link(&want.cartridge);
 
-        let webloc = contents(&launcher(Kind::Webloc), &want);
-        assert!(webloc.contains(&format!("<string>{link}</string>")));
-
-        let url = contents(&launcher(Kind::Url), &want);
+        let url = text(&launcher(Kind::Url), &want);
         assert!(url.starts_with("[InternetShortcut]\r\n"));
         assert!(url.contains(&format!("URL={link}\r\n")));
         assert!(url.contains("IconFile=/data/shortcut-icon.png\r\n"));
 
-        let desktop = contents(&launcher(Kind::Desktop), &want);
+        let desktop = text(&launcher(Kind::Desktop), &want);
         assert!(desktop.contains("Name=Street Fighter III: 3rd Strike\n"));
         assert!(desktop.contains(&format!("Exec=\"/opt/The Cabinet.AppImage\" \"{link}\"\n")));
         assert!(desktop.contains("Icon=/data/shortcut-icon.png\n"));
@@ -417,7 +575,7 @@ mod tests {
             program: Some(PathBuf::from("/home/x/\"odd\" $dir/app")),
             icon: None,
         };
-        let text = contents(&launcher, &want);
+        let text = text(&launcher, &want);
         assert!(text.contains("Name=Line break\n"));
         assert!(text.contains(
             "Exec=\"/home/x/\\\"odd\\\" \\$dir/app\" \"the-cabinet://cartridge/unsigned/a%%20b\"\n"
@@ -442,29 +600,19 @@ mod tests {
         let sf3 = wanted("sf3", "Third Strike");
         let ggst = wanted("ggst", "Strive");
 
-        let first = run(
-            &desktop,
-            &record,
-            &[sf3.clone(), ggst.clone()],
-            Kind::Webloc,
-        );
+        let first = run(&desktop, &record, &[sf3.clone(), ggst.clone()], Kind::Url);
         assert_eq!(first.written.len(), 2);
-        let sf3_path = desktop.join("Third Strike.webloc");
-        let ggst_path = desktop.join("Strive.webloc");
+        let sf3_path = desktop.join("Third Strike.url");
+        let ggst_path = desktop.join("Strive.url");
         assert!(sf3_path.is_file() && ggst_path.is_file());
 
         assert_eq!(
-            run(
-                &desktop,
-                &record,
-                &[sf3.clone(), ggst.clone()],
-                Kind::Webloc
-            ),
+            run(&desktop, &record, &[sf3.clone(), ggst.clone()], Kind::Url),
             Synced::default()
         );
 
         fs::write(&ggst_path, "changed by the player").unwrap();
-        let after = run(&desktop, &record, std::slice::from_ref(&sf3), Kind::Webloc);
+        let after = run(&desktop, &record, std::slice::from_ref(&sf3), Kind::Url);
         assert_eq!(after.removed, Vec::<PathBuf>::new());
         assert!(ggst_path.is_file());
         assert!(Record::load(&record)
@@ -472,7 +620,7 @@ mod tests {
             .iter()
             .all(|m| m.cartridge == sf3.cartridge));
 
-        let gone = run(&desktop, &record, &[], Kind::Webloc);
+        let gone = run(&desktop, &record, &[], Kind::Url);
         assert_eq!(gone.removed, vec![sf3_path.clone()]);
         assert!(!sf3_path.exists());
         assert!(Record::load(&record).made.is_empty());
@@ -483,21 +631,21 @@ mod tests {
     fn sync_never_overwrites_a_file_it_did_not_write() {
         let (root, desktop, record) = scratch("clash");
         fs::create_dir_all(&desktop).unwrap();
-        let theirs = desktop.join("Third Strike.webloc");
+        let theirs = desktop.join("Third Strike.url");
         fs::write(&theirs, "theirs").unwrap();
 
         run(
             &desktop,
             &record,
             &[wanted("sf3", "Third Strike")],
-            Kind::Webloc,
+            Kind::Url,
         );
         assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
-        assert!(desktop.join("Third Strike 2.webloc").is_file());
+        assert!(desktop.join("Third Strike 2.url").is_file());
 
-        run(&desktop, &record, &[], Kind::Webloc);
+        run(&desktop, &record, &[], Kind::Url);
         assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
-        assert!(!desktop.join("Third Strike 2.webloc").exists());
+        assert!(!desktop.join("Third Strike 2.url").exists());
         fs::remove_dir_all(&root).ok();
     }
 
@@ -505,18 +653,18 @@ mod tests {
     fn a_deleted_shortcut_stays_deleted_until_the_setting_is_switched_again() {
         let (root, desktop, record) = scratch("deleted");
         let sf3 = wanted("sf3", "Third Strike");
-        run(&desktop, &record, std::slice::from_ref(&sf3), Kind::Webloc);
-        let path = desktop.join("Third Strike.webloc");
+        run(&desktop, &record, std::slice::from_ref(&sf3), Kind::Url);
+        let path = desktop.join("Third Strike.url");
         fs::remove_file(&path).unwrap();
 
         assert_eq!(
-            run(&desktop, &record, std::slice::from_ref(&sf3), Kind::Webloc),
+            run(&desktop, &record, std::slice::from_ref(&sf3), Kind::Url),
             Synced::default()
         );
         assert!(!path.exists());
 
-        run(&desktop, &record, &[], Kind::Webloc);
-        run(&desktop, &record, &[sf3], Kind::Webloc);
+        run(&desktop, &record, &[], Kind::Url);
+        run(&desktop, &record, &[sf3], Kind::Url);
         assert!(path.is_file());
         fs::remove_dir_all(&root).ok();
     }
@@ -541,6 +689,83 @@ mod tests {
         assert!(fs::read_to_string(&path)
             .unwrap()
             .contains("/new/The Cabinet.AppImage"));
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_mac_shortcut_is_an_app_that_opens_the_link_and_goes_away_whole() {
+        let (root, desktop, record) = scratch("app");
+        fs::create_dir_all(&root).unwrap();
+        let icon = root.join("icon.icns");
+        fs::write(&icon, b"icns").unwrap();
+        let launcher = Launcher {
+            kind: Kind::App,
+            program: None,
+            icon: Some(icon),
+        };
+        let want = wanted("sf3", "Fish & <Chips>");
+        sync(
+            &desktop,
+            &record,
+            std::slice::from_ref(&want),
+            &launcher,
+            &|_| {},
+        )
+        .unwrap();
+
+        let app = desktop.join("Fish & Chips.app");
+        let plist = fs::read_to_string(app.join(APP_PLIST)).unwrap();
+        assert!(plist.contains("<string>Fish &amp; &lt;Chips&gt;</string>"));
+        assert!(plist.contains("<key>CFBundleIconFile</key>"));
+        let program = fs::read_to_string(app.join(APP_PROGRAM)).unwrap();
+        assert_eq!(
+            program,
+            format!(
+                "#!/bin/sh\nexec /usr/bin/open '{}'\n",
+                link(&want.cartridge)
+            )
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(app.join(APP_PROGRAM))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111);
+        }
+        assert_eq!(fs::read(app.join(APP_ICON)).unwrap(), b"icns");
+
+        let gone = sync(&desktop, &record, &[], &launcher, &|_| {}).unwrap();
+        assert_eq!(gone.removed, vec![app.clone()]);
+        assert!(!app.exists());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_changed_app_is_left_alone() {
+        let (root, desktop, record) = scratch("app-changed");
+        let launcher = Launcher {
+            kind: Kind::App,
+            program: None,
+            icon: None,
+        };
+        let want = wanted("sf3", "Third Strike");
+        sync(
+            &desktop,
+            &record,
+            std::slice::from_ref(&want),
+            &launcher,
+            &|_| {},
+        )
+        .unwrap();
+        let app = desktop.join("Third Strike.app");
+        assert!(!app.join(APP_ICON).exists());
+        fs::write(app.join(APP_PROGRAM), "#!/bin/sh\n").unwrap();
+
+        let gone = sync(&desktop, &record, &[], &launcher, &|_| {}).unwrap();
+        assert!(gone.removed.is_empty());
+        assert!(app.join(APP_PLIST).is_file());
         fs::remove_dir_all(&root).ok();
     }
 }

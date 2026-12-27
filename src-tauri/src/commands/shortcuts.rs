@@ -123,10 +123,10 @@ fn program(_app: &AppHandle) -> Option<PathBuf> {
 fn launcher(app: &AppHandle, _data: &Path) -> Launcher {
     let kind = Kind::current();
     match kind {
-        Kind::Webloc => Launcher {
+        Kind::App => Launcher {
             kind,
             program: None,
-            icon: None,
+            icon: mac_icon(),
         },
         Kind::Url => {
             let program = program(app);
@@ -142,6 +142,12 @@ fn launcher(app: &AppHandle, _data: &Path) -> Launcher {
             icon: linux_icon(_data),
         },
     }
+}
+
+fn mac_icon() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let icon = exe.parent()?.parent()?.join("Resources").join("icon.icns");
+    icon.is_file().then_some(icon)
 }
 
 #[cfg(target_os = "linux")]
@@ -164,10 +170,6 @@ fn linux_icon(_data: &Path) -> Option<PathBuf> {
 fn after_write(_path: &Path) {
     #[cfg(target_os = "linux")]
     {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(err) = std::fs::set_permissions(_path, std::fs::Permissions::from_mode(0o755)) {
-            log::warn!("cannot mark {} runnable: {err}", _path.display());
-        }
         if crate::env::on_path("gio").is_some() {
             let trusted = crate::process::command("gio")
                 .arg("set")
