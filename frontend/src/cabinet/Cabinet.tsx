@@ -16,6 +16,7 @@ import { useCabinetInput } from "./input";
 import { VIEWS, type Adding, type Kit, type Scene, type View } from "./kit";
 import { HOUSE } from "./look";
 import { Ghosts } from "./parts";
+import { useShortcut } from "./shortcut";
 import { setSound, sfx, soundOn } from "./sound";
 import { AddScreen } from "./screens/AddScreen";
 import { FriendsScreen } from "./screens/FriendsScreen";
@@ -268,6 +269,8 @@ export function Cabinet({ updater }: { updater: Updater }) {
     pickFile,
     developer: Boolean(data.config.data?.developerMode),
   };
+
+  useShortcut(kit);
 
   const cabStyle = {
     "--mq-a": scene.colours[0],

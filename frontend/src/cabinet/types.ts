@@ -1,4 +1,5 @@
 export const SESSION_EVENT = "cartridge://session";
+export const SHORTCUT_EVENT = "cabinet://shortcut";
 
 export interface Look {
   label: [string, string];

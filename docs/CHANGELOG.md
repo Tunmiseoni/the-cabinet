@@ -4,6 +4,11 @@ What changed in each version, written for players. The release workflow puts a v
 its GitHub Release page, and CI fails while the version in `src-tauri/tauri.conf.json` has no section
 here, so add the entry in the same change as the version bump.
 
+## 2.5.0 — unreleased
+
+- **Cartridges on your desktop.** Switch on Settings → App → **Put cartridges on the desktop** and every cartridge on your shelf gets a desktop shortcut. Opening one brings up The Cabinet with that game picked on the shelf, and if a friend has a room open for it you join straight away. Shortcuts come and go as you add and remove cartridges, and switching the setting off takes them all away again. The Cabinet only touches the shortcuts it made: one you rename, change or delete yourself is left alone.
+- Opening The Cabinet while it is already running brings the open window forward instead of starting a second copy.
+
 ## 2.4.0 — 2026-12-24
 
 - **The room outlives its host.** When the host leaves, quits or drops off the tailnet, the room is not closed any more: whoever has been in the room longest becomes the new host, and everyone else moves over to their room on their own. A game in progress stops, and the new host presses Start when everyone is back. If the host simply vanishes, this takes up to about half a minute. It needs everyone on The Cabinet 2.4; someone who couldn't host (no tailnet address, or their helper is missing) is skipped.

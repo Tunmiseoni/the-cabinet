@@ -7,6 +7,7 @@ pub(crate) mod cartridge;
 pub(crate) mod config;
 pub(crate) mod helper;
 pub(crate) mod shelf;
+pub(crate) mod shortcuts;
 
 pub(crate) use config::load_config;
 

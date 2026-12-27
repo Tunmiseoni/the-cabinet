@@ -25,6 +25,7 @@ pub struct Config {
     pub beacon_port: u16,
     pub verbose_logging: bool,
     pub developer_mode: bool,
+    pub desktop_shortcuts: bool,
     pub legacy_hint: Option<LegacyHint>,
 }
 
@@ -40,6 +41,7 @@ impl Default for Config {
             beacon_port: crate::constants::BEACON_PORT,
             verbose_logging: false,
             developer_mode: false,
+            desktop_shortcuts: false,
             legacy_hint: None,
         }
     }

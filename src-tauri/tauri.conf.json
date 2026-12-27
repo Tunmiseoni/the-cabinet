@@ -28,6 +28,11 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["the-cabinet"]
+      }
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENEQjA2QTc0RTNBMTcxNkEKUldScWNhSGpkR3F3eldaZU52UVJCYmV0QWdvekoxU2RYNlpRRWZ1b3Y0RmFxamVIOW5UNzY5cmoK",
       "endpoints": [

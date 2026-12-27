@@ -24,5 +24,6 @@ pub fn set_config(app: AppHandle, config: Config) -> crate::error::CommandResult
     config
         .save(&path)
         .map_err(|err| format!("cannot save config: {err}"))?;
+    super::shortcuts::refresh(&app);
     Ok(config)
 }

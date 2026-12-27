@@ -13,6 +13,7 @@ export interface Config {
   beaconPort: number;
   verboseLogging: boolean;
   developerMode: boolean;
+  desktopShortcuts: boolean;
   legacyHint: LegacyHint | null;
 }
 
