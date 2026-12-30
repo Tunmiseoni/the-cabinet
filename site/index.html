@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Cabinet — play games with your friends, peer to peer</title>
+<meta name="description" content="A free desktop app for playing games with friends over Tailscale: peer to peer, no port forwarding, no servers. Every game is a cartridge, and anyone can make one.">
+<meta property="og:title" content="The Cabinet">
+<meta property="og:description" content="Play games with your friends, straight from your computer to theirs. Every game is a cartridge, and anyone can make one.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Monoton&family=Russo+One&family=VT323&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --room: #0b0b0d; --cab-1: #17171a; --trim: #2c2c32; --rim: #1f1f24; --crt: #0c1015; --crt-line: #1f2733;
+  --ink: #f4f6f8; --soft: #b4bbc6; --leg: #d8dce2; --mute: #8f9bb0;
+  --neon: #f2f2f2; --blue: #9ad0ff; --hi: #ffd84d; --ok: #7dffa8;
+  --label: #fff7ea; --label-ink: #241a12; --label-soft: #5b4a3a;
+  --marquee: "Monoton", "Arial Black", sans-serif;
+  --display: "Russo One", "Arial Black", sans-serif;
+  --body: "Figtree", "Helvetica Neue", Arial, sans-serif;
+  --pixel: "VT323", "Courier New", monospace;
+  --pad: clamp(18px, 4vw, 24px);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--room); color: var(--ink); font: 17px/1.55 var(--body); -webkit-text-size-adjust: 100%; }
+a { color: var(--blue); }
+a:hover { color: #fff; }
+:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; }
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: var(--pad); padding-right: var(--pad); }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; background: var(--neon); color: var(--room); padding: 10px 14px; border-radius: 8px; z-index: 10; }
+
+/* nav */
+nav { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding-top: 18px; padding-bottom: 18px; }
+.brand { font: 18px var(--display); letter-spacing: .08em; color: var(--ink); text-decoration: none; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.brand img { width: 28px; height: 28px; border-radius: 6px; }
+.links { display: flex; gap: 2px; align-items: center; }
+.links a { color: var(--soft); text-decoration: none; padding: 10px 12px; font-size: 15px; white-space: nowrap; border-radius: 999px; }
+.links a:hover { color: var(--ink); background: rgba(255,255,255,.05); }
+.links a.pill { color: var(--ink); font-weight: 600; border: 1px solid var(--trim); padding: 10px 16px; margin-left: 6px; }
+
+/* hero */
+header { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 24px; padding-top: 32px; padding-bottom: 72px; }
+.sign { width: 100%; border: 2px solid var(--trim); border-radius: 18px; padding: clamp(28px, 6vw, 48px) 16px clamp(24px, 5vw, 40px); background: #0d0d10; box-shadow: inset 0 0 40px rgba(0,0,0,.7), 0 0 60px -20px rgba(154,208,255,.35); }
+.glow { text-shadow: 0 0 .06em #fff, 0 0 .22em var(--neon), 0 0 .7em var(--blue); }
+.sign .title { font: clamp(28px, 8.4vw, 104px)/1.05 var(--marquee); letter-spacing: .05em; color: #fff; white-space: nowrap; }
+.sign .tag { font: clamp(18px, 4vw, 24px) var(--pixel); color: var(--blue); margin: 16px 0 0; letter-spacing: .06em; }
+h1 { margin: 8px 0 0; font: 400 clamp(28px, 4.4vw, 48px)/1.15 var(--display); max-width: 820px; }
+.lede { margin: 0; color: var(--soft); font-size: clamp(17px, 2.2vw, 19px); max-width: 680px; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; text-decoration: none; font-weight: 700; padding: 12px 24px; border-radius: 999px; border: 1px solid var(--trim); color: var(--ink); font-size: 16px; cursor: pointer; background: transparent; font-family: var(--body); }
+.btn:hover { color: var(--ink); background: rgba(255,255,255,.06); }
+.btn.primary { background: var(--neon); color: var(--room); border-color: var(--neon); box-shadow: 0 0 24px rgba(242,242,242,.3); }
+.btn.primary:hover { background: #fff; color: var(--room); }
+.btn.blue { background: var(--blue); color: var(--room); border-color: var(--blue); }
+.btn.blue:hover { background: #c4e4ff; color: var(--room); }
+.fine { margin: 0; font-size: 14px; color: var(--mute); }
+
+.bezel { width: 100%; max-width: 900px; margin-top: 24px; background: #0a0a0c; border-radius: 22px; padding: clamp(8px, 2vw, 14px); box-shadow: inset 0 0 0 3px var(--rim); }
+.screen { border-radius: 16px; background: var(--crt); padding: clamp(16px, 4vw, 28px); text-align: left; box-shadow: inset 0 0 70px rgba(154,208,255,.08); background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px); }
+.screen-top { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font: 20px var(--pixel); color: var(--blue); margin-bottom: 18px; }
+.screen-top .live { color: var(--ok); }
+.shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.cart { background: var(--label); color: var(--label-ink); border-radius: 10px; padding: 18px; min-height: 140px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; border-top: 10px solid #4d7cff; }
+.cart.green { border-top-color: #2bb673; }
+.cart b { font: 400 20px/1.2 var(--display); }
+.cart span { font-size: 13px; color: var(--label-soft); }
+.cart.empty { background: transparent; border: 2px dashed #3a3f4a; color: var(--soft); align-items: center; justify-content: center; text-align: center; text-decoration: none; }
+.cart.empty b { color: var(--ink); }
+.cart.empty span { color: var(--soft); }
+
+/* sections */
+section { padding-top: clamp(56px, 8vw, 72px); padding-bottom: clamp(56px, 8vw, 72px); border-top: 1px solid var(--rim); scroll-margin-top: 8px; }
+.eyebrow { font: clamp(19px, 3vw, 22px) var(--pixel); color: var(--hi); margin: 0 0 8px; letter-spacing: .06em; }
+h2 { font: 400 clamp(28px, 4vw, 36px)/1.2 var(--display); margin: 0 0 14px; }
+.intro { margin: 0 0 32px; color: var(--soft); max-width: 760px; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.card { background: var(--cab-1); border: 1px solid var(--trim); border-radius: 14px; padding: 24px; }
+.card h3, .point h3, .step h3 { margin: 0 0 8px; font-size: 19px; }
+.card p, .point p, .step p { margin: 0; color: var(--soft); font-size: 16px; }
+
+/* the connection */
+.link-art { display: flex; align-items: center; justify-content: center; margin: 0 0 36px; background: var(--crt); border: 1px solid var(--crt-line); border-radius: 16px; padding: 32px 24px; }
+.node { flex: none; text-align: center; padding: 14px 22px; border: 2px solid var(--blue); border-radius: 12px; box-shadow: 0 0 22px -6px var(--blue); }
+.node b { display: block; font: 400 18px var(--display); }
+.node span { font: 19px var(--pixel); color: var(--blue); }
+.wire { flex: 1 1 200px; max-width: 360px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 10px; text-align: center; }
+.wire .lbl { font: 19px var(--pixel); color: var(--ok); }
+.wire .line { height: 4px; width: 100%; background: var(--ok); border-radius: 4px; box-shadow: 0 0 14px var(--ok); }
+.wire .sub { font-size: 13px; color: var(--mute); }
+.wire .txt { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.get-ts { margin: -12px 0 36px; }
+
+/* features carousel */
+.feat { display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch; }
+.panel { flex: 3 1 520px; min-width: 0; background: var(--crt); border: 1px solid var(--crt-line); border-radius: 18px; padding: clamp(22px, 4vw, 36px); display: flex; flex-direction: column; justify-content: space-between; gap: 28px; min-height: 300px; box-shadow: inset 0 0 70px rgba(154,208,255,.07); }
+.panel-top { display: flex; justify-content: space-between; align-items: center; font: 22px var(--pixel); }
+.panel-top .t { color: var(--blue); }
+.panel-top .n { color: var(--mute); }
+.panel h3 { margin: 0 0 14px; font: 400 clamp(28px, 4vw, 44px)/1.1 var(--display); color: #fff; }
+.panel p { margin: 0; font-size: clamp(18px, 2.4vw, 21px); color: var(--leg); max-width: 520px; }
+.arrows { display: flex; gap: 10px; }
+.arrows button { width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--trim); background: var(--cab-1); color: var(--ink); font-size: 20px; cursor: pointer; }
+.arrows button.next { background: var(--neon); color: var(--room); border-color: var(--neon); }
+.picker { flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.picker button { width: 100%; text-align: left; display: flex; gap: 14px; align-items: center; padding: 10px 14px; min-height: 44px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--soft); font: 600 16px var(--body); cursor: pointer; }
+.picker button span { font: 19px var(--pixel); color: var(--mute); }
+.picker button:hover { color: var(--ink); }
+.picker button[aria-pressed="true"] { background: var(--cab-1); border-color: var(--blue); color: var(--ink); }
+
+/* steps */
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 18px; margin: 0; padding: 0; list-style: none; }
+.step { border-top: 3px solid var(--blue); padding-top: 18px; }
+.step .num { font: 40px/1 var(--pixel); color: var(--blue); }
+.step h3 { margin-top: 10px; }
+
+/* make */
+.make { display: flex; flex-wrap: wrap; gap: 20px; }
+.prompt { flex: 3 1 520px; min-width: 0; background: #040506; border: 1px solid var(--trim); border-radius: 14px; padding: clamp(18px, 4vw, 26px); }
+.prompt-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; font-weight: 700; }
+.prompt-top .btn { min-height: 44px; padding: 10px 18px; }
+.prompt pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: clamp(18px, 2.6vw, 21px)/1.35 var(--pixel); color: var(--leg); }
+.refs { flex: 2 1 320px; min-width: 0; background: var(--cab-1); border: 1px solid var(--trim); border-radius: 14px; padding: clamp(18px, 4vw, 26px); display: flex; flex-direction: column; }
+.refs strong { margin-bottom: 6px; }
+.refs a { text-decoration: none; padding: 14px 0; border-bottom: 1px solid var(--trim); }
+.refs a:last-child { border-bottom: 0; }
+
+footer { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; padding-top: 36px; padding-bottom: 48px; border-top: 1px solid var(--rim); color: var(--mute); font-size: 14px; }
+footer a { color: var(--soft); }
+
+/* tablet */
+@media (max-width: 960px) {
+  .links a:not(.pill) { padding: 10px 9px; }
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .picker { flex-basis: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* phone */
+@media (max-width: 720px) {
+  nav { flex-direction: column; align-items: stretch; gap: 4px; }
+  .links { overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad); }
+  .links::-webkit-scrollbar { display: none; }
+  .links a.pill { margin-left: auto; }
+  header { padding-top: 8px; }
+  .cta .btn { flex: 1 1 100%; }
+  .link-art { flex-direction: column; padding: 24px 16px; }
+  .wire { flex: none; width: 100%; max-width: none; flex-direction: row; gap: 14px; padding: 14px 0; justify-content: center; }
+  .wire .line { width: 4px; height: 56px; order: -1; }
+  .wire .txt { align-items: flex-start; text-align: left; }
+  .panel { min-height: 0; }
+  .grid, .steps { grid-template-columns: minmax(0, 1fr); }
+  .picker { display: flex; flex-direction: row; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad) 4px; }
+  .picker::-webkit-scrollbar { display: none; }
+  .picker li { flex: none; }
+  .picker button { white-space: nowrap; border-color: var(--trim); }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="wrap" aria-label="Main">
+  <a class="brand" href="#top"><img src="icon.png" alt="" width="28" height="28">THE CABINET</a>
+  <div class="links">
+    <a href="#how">How it works</a>
+    <a href="#net">The connection</a>
+    <a href="#features">Features</a>
+    <a href="#setup">Set up</a>
+    <a href="#make">Make a cartridge</a>
+    <a class="pill" href="https://github.com/Tunmiseoni/the-cabinet">GitHub</a>
+  </div>
+</nav>
+
+<main id="main">
+<header id="top" class="wrap">
+  <div class="sign">
+    <div class="title glow" aria-hidden="true">THE CABINET</div>
+    <p class="tag">INSERT CARTRIDGE · PRESS START</p>
+  </div>
+  <h1>Play any game with your friends, straight from your computer to theirs.</h1>
+  <p class="lede">The Cabinet runs over <a href="https://tailscale.com">Tailscale</a>, so the connection is peer to peer: no port forwarding, no router settings, no paid servers. Every game is a cartridge you can share, and anyone can make one.</p>
+  <div class="cta" id="downloads">
+    <a class="btn primary" data-os="mac" href="https://github.com/Tunmiseoni/the-cabinet/releases/latest">Download for macOS</a>
+    <a class="btn" data-os="win" href="https://github.com/Tunmiseoni/the-cabinet/releases/latest">Windows</a>
+    <a class="btn" data-os="linux" href="https://github.com/Tunmiseoni/the-cabinet/releases/latest">Linux (AppImage)</a>
+  </div>
+  <p class="fine" id="release-note">Free and open source · macOS (Apple Silicon), Windows, Linux · updates itself · <a href="https://github.com/Tunmiseoni/the-cabinet/releases/latest">all downloads</a></p>
+
+  <div class="bezel" aria-hidden="true">
+    <div class="screen">
+      <div class="screen-top"><span>YOUR SHELF</span><span class="live">● friend@ has a room open</span></div>
+      <div class="shelf">
+        <div class="cart"><b>Street Fighter III: 3rd Strike</b><span>by player-one · trusted</span></div>
+        <div class="cart green"><b>Test cartridge</b><span>the example to learn from</span></div>
+        <div class="cart empty"><b>Your game here</b><span>make a cartridge ↓</span></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="how" class="wrap">
+  <p class="eyebrow">HOW IT WORKS</p>
+  <h2>The app knows no game. Cartridges do.</h2>
+  <div class="grid" style="margin-top: 32px">
+    <div class="card"><h3>Cartridges</h3><p>One signed file per game: how to launch it, what each friend fills in, the files it downloads and checks. You always see who published it.</p></div>
+    <div class="card"><h3>Shelves</h3><p>Your friends' cartridges show up on your shelf. Take one straight from them, and updates from people you trust arrive on their own.</p></div>
+    <div class="card"><h3>Rooms</h3><p>Open a room and friends join with one press. Everyone plays the same build, mods are shared in the room, and the room carries on if the host leaves.</p></div>
+  </div>
+</section>
+
+<section id="net" class="wrap">
+  <p class="eyebrow">BUILT ON TAILSCALE</p>
+  <h2>Your computer to theirs. Nothing in between.</h2>
+  <p class="intro">Most home connections now sit behind carrier-grade NAT, which is why hosting a game for friends so often fails. <a href="https://tailscale.com">Tailscale</a> gets around it with a direct, encrypted WireGuard link between your machines, so the match goes straight from you to your friends.</p>
+  <div class="get-ts"><a class="btn blue" href="https://tailscale.com/download">Get Tailscale →</a></div>
+  <div class="link-art" aria-hidden="true">
+    <div class="node"><b>You</b><span>100.64.0.1</span></div>
+    <div class="wire"><div class="line"></div><div class="txt"><span class="lbl">DIRECT · ENCRYPTED</span><span class="sub">no port forwarding · no game server</span></div></div>
+    <div class="node"><b>Your friend</b><span>100.64.0.2</span></div>
+  </div>
+  <div class="grid" style="gap: 28px">
+    <div class="point"><h3>No servers of ours</h3><p>The Cabinet runs nothing in the cloud. Shelves, rooms and downloads all go friend to friend.</p></div>
+    <div class="point"><h3>See the link</h3><p>Each friend on your shelf shows their round-trip time and whether the link is direct or relayed.</p></div>
+    <div class="point"><h3>Only your friends</h3><p>The Cabinet listens on your tailnet address alone, never the open internet, and a cartridge can keep a game's traffic on the tailnet so a match doesn't drift onto a worse route.</p></div>
+  </div>
+</section>
+
+<section id="features" class="wrap">
+  <p class="eyebrow">WHAT A CARTRIDGE CAN DO</p>
+  <h2 style="margin-bottom: 32px">As flexible as the games you bring</h2>
+  <div class="feat" id="carousel">
+    <div class="panel" aria-live="polite">
+      <div class="panel-top"><span class="t" id="f-tag">GAMES</span><span class="n" id="f-num">01 / 09</span></div>
+      <div>
+        <h3 class="glow" id="f-title">Any kind of game</h3>
+        <p id="f-line">Emulators, Steam games, even Windows games on a Mac.</p>
+      </div>
+      <div class="arrows">
+        <button type="button" id="f-prev" aria-label="Previous feature">←</button>
+        <button type="button" id="f-next" class="next" aria-label="Next feature">→</button>
+      </div>
+    </div>
+    <ul class="picker" id="f-list" aria-label="Features"></ul>
+  </div>
+</section>
+
+<section id="setup" class="wrap">
+  <p class="eyebrow">PLAYER 1 · GET SET UP</p>
+  <h2 style="margin-bottom: 32px">From nothing to your first room in four steps</h2>
+  <ol class="steps">
+    <li class="step"><div class="num">01</div><h3>Get <a href="https://tailscale.com/download">Tailscale</a></h3><p>Install it and sign in. Invite your friends to your tailnet, or share your machine with theirs.</p></li>
+    <li class="step"><div class="num">02</div><h3>Install The Cabinet</h3><p>Download for your system. On macOS, right-click and choose Open the first time; on Windows, More info → Run anyway.</p></li>
+    <li class="step"><div class="num">03</div><h3>Add a cartridge</h3><p>Take one from a friend's shelf, or add a .cart file. Fill in the settings it asks for, like where the game lives.</p></li>
+    <li class="step"><div class="num">04</div><h3>Open a room</h3><p>Press Host. Your room shows on your friends' shelves, and they join in one press.</p></li>
+  </ol>
+</section>
+
+<section id="make" class="wrap">
+  <p class="eyebrow">PLAYER 2 · MAKE A CARTRIDGE</p>
+  <h2>Want a game that isn't here? Make a cartridge for it.</h2>
+  <p class="intro">The format is public and small enough for an AI coding agent to work from. Point yours at it, name the game, and review what it makes.</p>
+  <div class="make">
+    <div class="prompt">
+      <div class="prompt-top"><span>Ask your agent</span><button type="button" class="btn primary" id="copy">Copy prompt</button></div>
+<pre id="prompt-text">Make me a cartridge for The Cabinet for [GAME].
+Read docs/cartridge-format.md in github.com/Tunmiseoni/the-cabinet
+and copy the shape of cartridges/test/.
+Pack it with cabinet-pack and tell me what each friend
+has to fill in.</pre>
+    </div>
+    <div class="refs">
+      <strong>Or write it yourself</strong>
+      <a href="https://github.com/Tunmiseoni/the-cabinet/blob/main/docs/cartridge-format.md">The cartridge format →</a>
+      <a href="https://github.com/Tunmiseoni/the-cabinet/tree/main/cartridges/test">The test cartridge, start to finish →</a>
+      <a href="https://github.com/Tunmiseoni/the-cabinet-sf3-cartridge">A real one: the SF3 cartridge →</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <span>The Cabinet is free and open source. Not affiliated with Tailscale.</span>
+  <span><a href="https://github.com/Tunmiseoni/the-cabinet">GitHub</a> · <a href="https://github.com/Tunmiseoni/the-cabinet/releases">Releases</a> · <a href="https://github.com/Tunmiseoni/the-cabinet/blob/main/docs/CHANGELOG.md">What's new</a></span>
+</footer>
+
+<script>
+(function () {
+  var features = [
+    ["GAMES", "Any kind of game", "Emulators, Steam games, even Windows games on a Mac."],
+    ["ROOMS", "Same build for everyone", "Everyone plays the host\u2019s exact build. Missing it? You get it as you join."],
+    ["MODS", "Mods shared in the room", "Offer your mods, friends press Use. Downloads come from the fastest friend."],
+    ["MODS", "Load order and clashes", "Put mods in order and see when two of them clash."],
+    ["ROOMS", "The room outlives its host", "Host drops out? The next player takes over and everyone follows."],
+    ["UPDATES", "Quiet updates", "New builds arrive in the background and switch over between games."],
+    ["SAFETY", "System changes, undone", "Firewall rules, hosts entries, certificates: made for the session, undone after."],
+    ["DESKTOP", "Desktop shortcuts", "One icon per game, straight into a friend\u2019s open room."],
+    ["CONTROLS", "Couch friendly", "Keyboard, gamepad and mouse all drive the app."]
+  ];
+  var pad = function (i) { return String(i + 1).padStart(2, "0"); };
+  var list = document.getElementById("f-list");
+  var buttons = features.map(function (f, i) {
+    var li = document.createElement("li");
+    var b = document.createElement("button");
+    b.type = "button";
+    var n = document.createElement("span");
+    n.textContent = pad(i);
+    b.appendChild(n);
+    b.appendChild(document.createTextNode(f[1]));
+    b.addEventListener("click", function () { show(i); });
+    li.appendChild(b);
+    list.appendChild(li);
+    return b;
+  });
+  var at = 0;
+  function show(i) {
+    at = (i + features.length) % features.length;
+    var f = features[at];
+    document.getElementById("f-tag").textContent = f[0];
+    document.getElementById("f-num").textContent = pad(at) + " / " + pad(features.length - 1);
+    document.getElementById("f-title").textContent = f[1];
+    document.getElementById("f-line").textContent = f[2];
+    buttons.forEach(function (b, j) {
+      b.setAttribute("aria-pressed", j === at ? "true" : "false");
+      if (j === at && window.matchMedia("(max-width: 720px)").matches) {
+        b.parentNode.scrollIntoView({ block: "nearest", inline: "center", behavior: "auto" });
+      }
+    });
+  }
+  document.getElementById("f-prev").addEventListener("click", function () { show(at - 1); });
+  document.getElementById("f-next").addEventListener("click", function () { show(at + 1); });
+  document.getElementById("carousel").addEventListener("keydown", function (e) {
+    if (e.key === "ArrowRight") { show(at + 1); }
+    else if (e.key === "ArrowLeft") { show(at - 1); }
+  });
+  show(0);
+
+  var copy = document.getElementById("copy");
+  copy.addEventListener("click", function () {
+    var text = document.getElementById("prompt-text").textContent;
+    var done = function () { copy.textContent = "Copied"; setTimeout(function () { copy.textContent = "Copy prompt"; }, 2000); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(text).then(done, function () {}); }
+  });
+
+  var ua = navigator.userAgent;
+  var os = /Windows/.test(ua) ? "win" : /Mac OS X|Macintosh/.test(ua) && !/iPhone|iPad/.test(ua) ? "mac" : /Linux/.test(ua) && !/Android/.test(ua) ? "linux" : null;
+  var names = { mac: "Download for macOS", win: "Download for Windows", linux: "Download for Linux" };
+  var short = { mac: "macOS", win: "Windows", linux: "Linux (AppImage)" };
+  var links = document.querySelectorAll("#downloads [data-os]");
+  if (os) {
+    var box = document.getElementById("downloads");
+    links.forEach(function (a) {
+      var mine = a.dataset.os === os;
+      a.classList.toggle("primary", mine);
+      a.textContent = mine ? names[a.dataset.os] : short[a.dataset.os];
+      if (mine) { box.insertBefore(a, box.firstChild); }
+    });
+  }
+  var ends = { mac: "_aarch64.dmg", win: "_x64-setup.exe", linux: "_amd64.AppImage" };
+  fetch("https://api.github.com/repos/Tunmiseoni/the-cabinet/releases/latest")
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rel) {
+      if (!rel || !rel.assets) { return; }
+      links.forEach(function (a) {
+        var asset = rel.assets.find(function (x) { return x.name.endsWith(ends[a.dataset.os]); });
+        if (asset) { a.href = asset.browser_download_url; }
+      });
+      var note = document.getElementById("release-note");
+      var v = document.createElement("span");
+      v.textContent = (rel.tag_name || "") + " · ";
+      note.insertBefore(v, note.firstChild);
+    })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>
