@@ -59,6 +59,10 @@ Settings → App → Developer mode to host on this computer only or join by add
 - Cartridges are released from their own repositories (for SF3, `Tunmiseoni/the-cabinet-sf3-cartridge`),
   signed with the publisher key held in that repository's secrets.
 - The macOS build is ad-hoc signed, not notarized.
+- The landing page is `site/` (one static `index.html`, no build step), deployed to GitHub Pages by
+  `.github/workflows/pages.yml` on every push to `main` that touches `site/`. Its download buttons
+  read the latest release's assets from the GitHub API at load time and fall back to the releases
+  page, so a release needs no change to the site. Open `site/index.html` in a browser to preview it.
 
 ## 4. Linux AppImage EGL workaround (temporary)
 
