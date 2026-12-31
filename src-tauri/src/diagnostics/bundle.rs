@@ -41,9 +41,14 @@ pub(crate) fn diagnostics_text(app: &AppHandle) -> String {
     );
 
     let _ = writeln!(out, "\n--- tailnet ---");
+    let mut tailnet_domain = None;
     match crate::net::provider(&cfg) {
         Ok(network) => match network.status() {
             Ok(tailnet) => {
+                tailnet_domain = tailnet
+                    .self_peer
+                    .as_ref()
+                    .and_then(|node| super::redact::tailnet_domain(&node.dns_name));
                 let online = tailnet.peers.iter().filter(|peer| peer.online).count();
                 let _ = writeln!(out, "backendState: {}", tailnet.backend_state);
                 let _ = writeln!(out, "peers: {} ({online} online)", tailnet.peers.len());
@@ -135,7 +140,7 @@ pub(crate) fn diagnostics_text(app: &AppHandle) -> String {
     };
     format!(
         "{}\n--- recent app log (last {} lines) ---\n{tail}",
-        redact(&out, &cfg),
+        redact(&out, &cfg, tailnet_domain.as_deref()),
         crate::constants::DIAGNOSTICS_LOG_TAIL_LINES
     )
 }
