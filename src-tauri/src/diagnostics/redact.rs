@@ -1,11 +1,29 @@
 use crate::config::Config;
 
-pub(crate) fn redact(text: &str, cfg: &Config) -> String {
+pub(crate) fn redact(text: &str, cfg: &Config, tailnet_domain: Option<&str>) -> String {
     let text = redact_home(text);
     let text = redact_configured(&text, cfg);
     let text = redact_ipv4(&text);
     let text = redact_ipv6(&text);
+    let text = match tailnet_domain {
+        Some(domain) => redact_domain(&text, domain),
+        None => text,
+    };
     redact_magicdns(&text)
+}
+
+pub(crate) fn tailnet_domain(dns_name: &str) -> Option<String> {
+    let name = dns_name.trim().trim_end_matches('.');
+    let (_, domain) = name.split_once('.')?;
+    let domain = domain.to_ascii_lowercase();
+    if domain.is_empty() || domain == "ts.net" || domain.ends_with(".ts.net") {
+        return None;
+    }
+    Some(domain)
+}
+
+fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'-'
 }
 
 fn redact_configured(text: &str, cfg: &Config) -> String {
@@ -86,34 +104,47 @@ fn push_redacted_ipv6_token(token: &mut String, out: &mut String) {
 }
 
 fn redact_magicdns(text: &str) -> String {
-    const SUFFIX: &str = ".ts.net";
+    redact_names(text, "ts.net", "example-tailnet.ts.net")
+}
+
+fn redact_domain(text: &str, domain: &str) -> String {
+    redact_names(text, domain, "example-tailnet.ts.net")
+}
+
+fn redact_names(text: &str, domain: &str, replacement: &str) -> String {
+    let suffix = format!(".{}", domain.to_ascii_lowercase());
+    let lower = text.to_ascii_lowercase();
+    let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(index) = rest.find(SUFFIX) {
-        let bytes = rest.as_bytes();
+    let mut copied = 0;
+    let mut from = 0;
+    while let Some(found) = lower[from..].find(&suffix) {
+        let index = from + found;
+        let mut end = index + suffix.len();
+        if end < bytes.len() && is_name_byte(bytes[end]) {
+            from = index + 1;
+            continue;
+        }
         let mut start = index;
-        while start > 0 {
-            let prev = bytes[start - 1];
-            if prev.is_ascii_alphanumeric() || prev == b'-' || prev == b'.' {
-                start -= 1;
-            } else {
-                break;
-            }
+        while start > copied && (is_name_byte(bytes[start - 1]) || bytes[start - 1] == b'.') {
+            start -= 1;
         }
-        let mut end = index + SUFFIX.len();
-        while end < bytes.len() {
-            let next = bytes[end];
-            if next.is_ascii_alphanumeric() || next == b'-' || next == b'.' {
-                end += 1;
-            } else {
-                break;
-            }
+        if start == index {
+            from = index + 1;
+            continue;
         }
-        out.push_str(&rest[..start]);
-        out.push_str("example-tailnet.ts.net");
-        rest = &rest[end..];
+        if end < bytes.len()
+            && bytes[end] == b'.'
+            && !bytes.get(end + 1).copied().is_some_and(is_name_byte)
+        {
+            end += 1;
+        }
+        out.push_str(&text[copied..start]);
+        out.push_str(replacement);
+        copied = end;
+        from = end;
     }
-    out.push_str(rest);
+    out.push_str(&text[copied..]);
     out
 }
 
@@ -144,6 +175,51 @@ mod tests {
                 "self mac-host.example-tailnet.ts.net. peer windows-host.example-tailnet.ts.net."
             ),
             "self example-tailnet.ts.net peer example-tailnet.ts.net"
+        );
+    }
+
+    #[test]
+    fn redacts_names_under_a_custom_tailnet_domain() {
+        assert_eq!(
+            redact_domain(
+                "self mac-host.cabinet.example. peer windows-host.Cabinet.Example, ok",
+                "cabinet.example"
+            ),
+            "self example-tailnet.ts.net peer example-tailnet.ts.net, ok"
+        );
+    }
+
+    #[test]
+    fn leaves_names_that_only_contain_the_domain_alone() {
+        assert_eq!(
+            redact_domain(
+                "com.the-cabinet.helper and cabinet.examples",
+                "cabinet.example"
+            ),
+            "com.the-cabinet.helper and cabinet.examples"
+        );
+    }
+
+    #[test]
+    fn finds_the_tailnet_domain_from_this_machines_name() {
+        assert_eq!(
+            tailnet_domain("mac-host.cabinet.example."),
+            Some("cabinet.example".to_string())
+        );
+        assert_eq!(tailnet_domain("mac-host.example-tailnet.ts.net."), None);
+        assert_eq!(tailnet_domain("mac-host"), None);
+    }
+
+    #[test]
+    fn redact_uses_the_tailnet_domain() {
+        let cfg = Config::default();
+        assert_eq!(
+            redact(
+                "peer windows-host.cabinet.example",
+                &cfg,
+                Some("cabinet.example")
+            ),
+            "peer example-tailnet.ts.net"
         );
     }
 
