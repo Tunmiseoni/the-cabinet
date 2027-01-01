@@ -21,7 +21,7 @@ use cabinet_cartridge::protocol::{
 use cabinet_cartridge::Platform;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -403,6 +403,7 @@ struct Actor {
     link: Link,
     events: Events,
     tree: TaskTree,
+    watchers: TaskTree,
     programs: BTreeMap<Kind, Supervised>,
     room: Room,
     relayed_members: Vec<Member>,
@@ -448,6 +449,7 @@ fn new_room(prepared: &Prepared, me: &Me, listen: &Listen) -> Room {
 
 fn open_room(
     room: Room,
+    welcome: BTreeSet<String>,
     events: &Events,
     listen: &Listen,
 ) -> crate::error::Result<(Arc<RoomHost>, RoomMount)> {
@@ -455,7 +457,7 @@ fn open_room(
         events: events.clone(),
         verify: Arc::clone(&listen.verify),
     });
-    let host = Arc::new(RoomHost::new(room, hooks));
+    let host = Arc::new(RoomHost::new(room, hooks).welcoming(welcome));
     let handler = {
         let host = Arc::clone(&host);
         let version = listen.app_version.clone();
@@ -607,7 +609,7 @@ impl Actor {
         )));
         let exited = child.exited();
         let events = self.events.clone();
-        self.tree.spawn(async move {
+        self.watchers.spawn(async move {
             let exit = exited.await;
             let _ = events.send(Event::Exited(kind, exit));
         });
@@ -978,8 +980,16 @@ impl Actor {
         }
     }
 
-    /// The host left: the room goes on with the longest member who can host. Stops this member's
-    /// game first; false when nobody can take over.
+    /// Whether this member's game goes on through a handover: it is running and needs no shared
+    /// service, which left with the old host.
+    fn keeps_playing(&self) -> bool {
+        self.prepared.manifest.lifecycle.service.is_none()
+            && self.programs.contains_key(&Kind::Session)
+    }
+
+    /// The host left: the room goes on with the longest member who can host. A running game
+    /// without a shared service keeps running; any other is stopped first. False when nobody can
+    /// take over.
     async fn hand_over(&mut self, why: &str) -> bool {
         let candidates = self.room.successors();
         if candidates.is_empty() {
@@ -991,17 +1001,19 @@ impl Actor {
             .map(|host| host.name.clone())
             .unwrap_or_else(|| "the host".to_string());
         log::info!(target: LOG_TARGET, "{} left the room ({why}); handing it over", self.left);
-        self.stop_programs(true).await;
-        self.privileges.release();
+        if !self.keeps_playing() {
+            self.stop_programs(true).await;
+            self.privileges.release();
+            self.ui.clear();
+            self.own.status = Some(Status::Joined);
+            self.own.message = None;
+            self.own.public = None;
+            self.relayed_members.clear();
+            self.relayed_public.clear();
+        }
         self.tree.cancel();
         self.tree = TaskTree::default();
         self.link = Link::Moving;
-        self.ui.clear();
-        self.own.status = Some(Status::Joined);
-        self.own.message = None;
-        self.own.public = None;
-        self.relayed_members.clear();
-        self.relayed_public.clear();
         self.candidates = candidates.into();
         self.next_candidate();
         true
@@ -1072,9 +1084,28 @@ impl Actor {
             .takeover
             .clone()
             .ok_or("this Cabinet cannot host the room")?;
-        let privileges = self.prepared.privileges(self.helper.clone(), true);
-        privileges.check()?;
+        let playing = self.keeps_playing();
+        let privileges = if playing {
+            None
+        } else {
+            let privileges = self.prepared.privileges(self.helper.clone(), true);
+            privileges.check()?;
+            Some(privileges)
+        };
         let mut room = new_room(&self.prepared, &self.me, &listen);
+        let mut welcome = BTreeSet::new();
+        if playing {
+            room.phase = Phase::Running;
+            room.members[0].status = self.own.status.unwrap_or(Status::Ready);
+            room.members[0].public = self.own.public.clone().unwrap_or(Value::Null);
+            welcome = self
+                .room
+                .members
+                .iter()
+                .filter(|member| member.id != self.room.host && member.id != self.me.id)
+                .map(|member| member.id.clone())
+                .collect();
+        }
         room.required = self
             .room
             .required
@@ -1082,10 +1113,12 @@ impl Actor {
             .filter(|needed| self.own.using.iter().flatten().any(|used| used.is(needed)))
             .cloned()
             .collect();
-        let (host, mount) = open_room(room.clone(), &self.events, &listen)?;
+        let (host, mount) = open_room(room.clone(), welcome, &self.events, &listen)?;
         log::info!(target: LOG_TARGET, "took over the room after {} left", self.left);
         self.role = Role::Host;
-        self.privileges = privileges;
+        if let Some(privileges) = privileges {
+            self.privileges = privileges;
+        }
         self.service_address = "127.0.0.1".to_string();
         self.link = Link::Host {
             room: host,
@@ -1131,6 +1164,7 @@ impl Actor {
         }
         self.notice = None;
         self.tree.cancel();
+        self.watchers.cancel();
     }
 
     async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Event>) {
@@ -1299,7 +1333,12 @@ impl Session {
         privileges.check()?;
         let room = new_room(&prepared, &me, &options.listen);
         let parts = parts(Role::Host, &me, &room);
-        let (host, mount) = open_room(room.clone(), &parts.events, &options.listen)?;
+        let (host, mount) = open_room(
+            room.clone(),
+            BTreeSet::new(),
+            &parts.events,
+            &options.listen,
+        )?;
         let session = Session {
             addresses: options.listen.addresses.clone(),
             events: parts.events.clone(),
@@ -1345,6 +1384,7 @@ impl Session {
             },
             events: parts.events,
             tree: TaskTree::default(),
+            watchers: TaskTree::default(),
             programs: BTreeMap::new(),
             room,
             relayed_members: Vec::new(),
@@ -1439,6 +1479,7 @@ impl Session {
             link: Link::Member { client, updates },
             events: parts.events.clone(),
             tree,
+            watchers: TaskTree::default(),
             programs: BTreeMap::new(),
             room: room.clone(),
             relayed_members: Vec::new(),

@@ -83,9 +83,14 @@ When the host leaves, closes or stops answering, the room passes to the member w
 longest among those whose Cabinet can host it (`RoomMember.host_port`, the port it would open the
 room on; absent before 2.4 and when its helper or tailnet would not let it host). That member opens
 a new room with the same build on its own Cabinet and everyone else joins it without being asked;
-a member who cannot reach that host within 20 seconds tries the next one in the same order. A
-running game does not survive this: every member's programs get `stop` with `handover: true`, and the room starts again
-from gathering under the new host, whose programs later get `session.start` with `role: "host"`.
+a member who cannot reach that host within 20 seconds tries the next one in the same order. Since
+2.6 a running game survives this when the cartridge has no `[lifecycle.service]`: every member's
+session program keeps running (it gets `room.changed` with the new room's members, and keeps the
+`role` and `host` of its `session.start`), the new room is running from the start, and members of
+the old room are let in whatever `late_join` says. A cartridge with a service, which left with the
+old host, does not survive it: every member's programs get `stop` with `handover: true`, and the
+room starts again from gathering under the new host, whose programs later get `session.start` with
+`role: "host"`.
 Add-ons the room needed stay needed if the new host uses them. Rooms whose members are all on
 Cabinets before 2.4 still close with their host.
 

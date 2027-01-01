@@ -3,6 +3,7 @@ use cabinet_cartridge::manifest::LateJoin;
 use cabinet_cartridge::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::net::IpAddr;
 use std::sync::{Arc, Condvar, Mutex};
@@ -217,6 +218,7 @@ pub struct RoomHost {
     room: Mutex<Room>,
     wake: Condvar,
     hooks: Arc<dyn RoomHooks>,
+    welcome: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,7 +262,14 @@ impl RoomHost {
             room: Mutex::new(room),
             wake: Condvar::new(),
             hooks,
+            welcome: BTreeSet::new(),
         }
+    }
+
+    /// Members of the room this one took over from, let in while it runs whatever its late-join rule.
+    pub fn welcoming(mut self, welcome: BTreeSet<String>) -> Self {
+        self.welcome = welcome;
+        self
     }
 
     pub fn snapshot(&self) -> Room {
@@ -326,7 +335,7 @@ impl RoomHost {
             if room.cartridge.digest != request.digest {
                 return Err(JoinError::Mismatch);
             }
-            if room.member(&member.id).is_some() {
+            if room.member(&member.id).is_some() || self.welcome.contains(&member.id) {
                 None
             } else {
                 if room.members.len() as u32 >= room.max_members {
