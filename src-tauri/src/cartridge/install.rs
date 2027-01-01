@@ -79,6 +79,16 @@ fn effective_settings(
             .map(|entry| entry.settings.clone())
             .unwrap_or_default()
     });
+    settings.retain(|key, _| {
+        let declared = manifest.setting(key).is_some();
+        if !declared {
+            log::info!(
+                "{}: dropping the setting \"{key}\", which this version no longer has",
+                staged.cartridge
+            );
+        }
+        declared
+    });
     detect::fill(manifest, platform, &mut settings);
     registry::check_settings(manifest, &settings)?;
     let missing = registry::missing_required(manifest, &settings);

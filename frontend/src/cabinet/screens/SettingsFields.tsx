@@ -23,7 +23,7 @@ export function SettingsFields({
           ? "Found by itself if left empty."
           : setting.required
             ? "Needed before you can play."
-            : null;
+            : "Optional.";
         if (setting.type === "bool") {
           return (
             <label key={setting.key} className="field check">
