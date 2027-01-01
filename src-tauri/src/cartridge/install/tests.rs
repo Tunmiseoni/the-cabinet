@@ -192,6 +192,28 @@ fn an_update_keeps_the_settings_and_the_original_snapshot() {
 }
 
 #[test]
+fn an_update_drops_a_setting_the_new_version_no_longer_has() {
+    let mut fixture = Fixture::new("install-dropped-setting");
+    let mut settings = fixture.settings();
+    settings.insert("old_dir".to_string(), json!("/somewhere"));
+    let old = format!(
+        "{EXTRA}\n[[settings]]\nkey = \"old_dir\"\nlabel = \"Old folder\"\ntype = \"dir\"\n"
+    );
+    let first = fixture.cart("0.1.0", &old);
+    let installed = fixture.install(&first, Some(settings)).unwrap();
+    let second = fixture.cart("0.2.0", EXTRA);
+    let updated = fixture.install(&second, None).unwrap();
+    assert_eq!(updated.version, Version::new(0, 2, 0));
+    let entry = fixture
+        .store
+        .registry()
+        .entry(&installed.cartridge)
+        .unwrap();
+    assert!(entry.settings.contains_key("scratch_dir"));
+    assert!(!entry.settings.contains_key("old_dir"));
+}
+
+#[test]
 fn a_failed_first_setup_rolls_everything_back() {
     let mut fixture = Fixture::new("install-fail");
     std::fs::write(fixture.scratch.path("scratch/fail"), b"").unwrap();
