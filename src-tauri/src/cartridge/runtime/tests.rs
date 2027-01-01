@@ -340,8 +340,8 @@ fn a_crashing_game_ends_the_session_for_everyone() {
 }
 
 #[test]
-fn the_longest_member_who_can_host_takes_the_room_over_when_the_host_leaves() {
-    let bench = bench("rt-handover", "");
+fn the_longest_member_who_can_host_takes_the_room_over_and_the_game_keeps_running() {
+    let bench = bench("rt-handover", "[room]\nlate_join = \"never\"\n");
     let host = bench.host("nHOST");
     let plain = bench.join(&host, "nPLAIN", "plain").unwrap();
     let first = bench
@@ -357,35 +357,69 @@ fn the_longest_member_who_can_host_takes_the_room_over_when_the_host_leaves() {
     eventually("everyone playing", &host, |view| {
         view.room.members.iter().all(|m| m.status == Status::Ready)
     });
+    let playing = |session: &Session| {
+        eventually("the game running", session, |view| {
+            view.running == ["session"]
+        })
+        .pids
+    };
+    let (first_pids, second_pids, plain_pids) =
+        (playing(&first), playing(&second), playing(&plain));
 
     block_on(host.stop());
     let took_over = eventually("the first member to host", &first, |view| {
-        view.role == Role::Host && view.room.members.len() == 3
+        view.role == Role::Host
+            && view.room.members.len() == 3
+            && view.room.members.iter().all(|m| m.status == Status::Ready)
     });
     assert_eq!(took_over.room.host, "nFIRST");
-    assert_eq!(took_over.room.phase, Phase::Gathering);
-    assert!(took_over.running.is_empty());
+    assert_eq!(took_over.room.phase, Phase::Running);
+    assert_eq!(took_over.pids, first_pids);
     assert!(took_over.notice.is_none());
     assert!(took_over.error.is_none());
     let moved = eventually("the second member to move", &second, |view| {
         view.room.host == "nFIRST" && view.notice.is_none()
     });
     assert_eq!(moved.role, Role::Member);
-    assert!(moved.running.is_empty());
+    assert_eq!(moved.pids, second_pids);
     assert!(!moved.ended);
     assert_eq!(moved.room.members[0].id, "nFIRST");
     let stayed = eventually("the member who cannot host to move too", &plain, |view| {
         view.room.host == "nFIRST" && view.notice.is_none()
     });
+    assert_eq!(stayed.pids, plain_pids);
     assert!(!stayed.ended);
     assert!(stayed.error.is_none());
+    assert!(block_on(first.start()).is_err());
 
-    block_on(first.start()).unwrap();
-    eventually("the new room playing", &first, |view| {
-        view.room.members.len() == 3 && view.room.members.iter().all(|m| m.status == Status::Ready)
-    });
     block_on(plain.stop());
     block_on(second.stop());
+    block_on(first.stop());
+}
+
+#[test]
+fn a_game_that_needs_the_hosts_service_stops_when_the_room_is_handed_over() {
+    let bench = bench(
+        "rt-handover-service",
+        "[lifecycle.service]\nprogram = \"main\"\nargs = [\"--service\"]\n",
+    );
+    let host = bench.host("nHOST");
+    let first = bench
+        .join_with(&host, "nFIRST", "first", Some(bench.takeover()))
+        .unwrap();
+    eventually("the member in the room", &host, |view| {
+        view.room.members.len() == 2
+    });
+    block_on(host.start()).unwrap();
+    eventually("the member playing", &first, |view| {
+        view.running == ["session"]
+    });
+
+    block_on(host.stop());
+    let took_over = eventually("the member to host", &first, |view| view.role == Role::Host);
+    assert_eq!(took_over.room.phase, Phase::Gathering);
+    assert!(took_over.running.is_empty());
+    assert!(took_over.error.is_none());
     block_on(first.stop());
 }
 
